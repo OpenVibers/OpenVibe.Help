@@ -449,16 +449,18 @@ ${problem ? notice(problem, 'warn') : ''}
         const back = `/tickets/new${pre.site || pre.pageUrl ? `?${new URLSearchParams({ ...(pre.site ? { site: pre.site } : {}), ...(pre.pageUrl ? { page: pre.pageUrl } : {}) })}` : ''}`;
         if (!signedIn(req)) return page(req, res, {
             title: 'Open a ticket', crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: 'New' }],
-            body: html`<h1>Open a ticket</h1>${ticketPromise(replies)}${signInPrompt('A ticket belongs to your OpenVibe account, so you can see and answer it later.', back)}`,
+            // The action first on a phone (12-09, UI note #121: the reply-time callouts pushed Sign in under the bottom bar).
+            body: html`<h1>Open a ticket</h1>${signInPrompt('A ticket belongs to your OpenVibe account, so you can see and answer it later.', back)}${ticketPromise(replies)}`,
         }, 401);
         page(req, res, {
             title: 'Open a ticket', styles: ['kit.css'], css: ['css/site-picker.css'], scripts: ['site-picker.js'],
             description: 'Tell OpenVibe support what happened; the ticket stays one conversation.',
             crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: 'New' }],
+            // The form on the first screen; how fast replies come follows it (UI note #121).
             body: html`<h1>Open a ticket</h1>
-${ticketPromise(replies)}
 <p class="sc-lede">One conversation with the people who run OpenVibe. You will see it under <a href="/tickets">your tickets</a> and can reply there.</p>
-${ticketForm({ values: pre })}`,
+${ticketForm({ values: pre })}
+${ticketPromise(replies)}`,
         });
     });
 
