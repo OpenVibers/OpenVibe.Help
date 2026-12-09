@@ -184,6 +184,16 @@ const WITH_FAQ = [
         assert.ok(bad.text.includes('&lt;script&gt;'), 'the path is not shown escaped');
     });
 
+    await check('a site that moved address answers with a 301 to where it is now (Search Console, 12-09)', async () => {
+        const exchange = await t.get('/sites/openvibe.exchange');
+        const r = await t.get('/sites/ai.openvibe.services');
+        if (exchange.status === 200) {
+            assert.strictEqual(r.status, 301);
+            assert.strictEqual(r.headers.get('location'), '/sites/openvibe.exchange');
+        } else assert.strictEqual(r.status, 404, 'a catalog without Exchange keeps the 404');
+        console.log(`  (moved site: Exchange in the catalog: ${exchange.status === 200})`);
+    });
+
     await check('/api/v1/sites lists the catalog, and one site answers with its pillars, questions and source', async () => {
         const all = (await t.get('/api/v1/sites')).json();
         assert.strictEqual(all.count, catalog.sites.length);
