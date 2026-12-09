@@ -222,8 +222,19 @@ ${group('coming', 'Coming', 'Registered in the catalog, not serving yet, or serv
         });
     });
 
+    // Sites that moved address: the old id → the site it is now (AI's product site is OpenVibe.Exchange).
+    const MOVED_SITES = { 'ai.openvibe.services': 'openvibe.exchange' };
     r.get('/sites/:id', (req, res) => {
         const site = catalog.get(req.params.id);
+        // A site that moved address (ai.openvibe.services is openvibe.exchange now; Search Console still asked for the old
+        // one, 12-09): the one site run by the same service, by the old address's first label, answers with a 301.
+        if (!site) {
+            const id = String(req.params.id).toLowerCase();
+            const named = MOVED_SITES[id] && catalog.get(MOVED_SITES[id]) ? [catalog.get(MOVED_SITES[id])] : [];
+            const label = id.split('.')[0];
+            const moved = named.length ? named : /^[a-z][a-z0-9-]{0,30}$/.test(label) ? catalog.sites.filter((s) => s.service === label) : [];
+            if (moved.length === 1 && moved[0].id !== req.params.id) return res.redirect(301, `/sites/${encodeURIComponent(moved[0].id)}`);
+        }
         if (!site) return page(req, res, {
             title: 'No such site', crumbs: [{ label: 'Home', href: '/' }, { label: 'Sites', href: '/sites' }, { label: 'Not found' }],
             body: html`<h1>No such site</h1><p class="muted">The catalog has no site <code>${truncate(String(req.params.id), 80)}</code>. <a href="/sites">See all ${catalog.sites.length} sites</a>.</p>`,
