@@ -47,7 +47,9 @@ button.sc-btn.sc-primary { border: 0; }
 /* Plain text a person typed or a manifest states: escaped, and its own line breaks kept. */
 .txt { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0; }
 .search-form { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
-.search-form input[type="search"] { flex: 1 1 24rem; min-width: 0; padding: 10px 12px; font: inherit; color: inherit; background: var(--bg-secondary, #0f1729); border: 1px solid var(--border, #1f2d47); border-radius: 8px; }
+/* The empty field's edge reads at 3:1 on the page and its fill, light themes too (12-09, UI note #440: --border was 1.31:1
+   and 1.23:1 under Cloud). */
+.search-form input[type="search"] { flex: 1 1 24rem; min-width: 0; padding: 10px 12px; font: inherit; color: inherit; background: var(--bg-secondary, #0f1729); border: 1px solid color-mix(in srgb, var(--text-muted, #8b98ad) 75%, var(--bg-secondary, #0f1729)); border-radius: 8px; }
 .search-big input[type="search"] { padding: 14px 16px; font-size: 1.1rem; }
 .q-list, .site-list, .results, .ticket-list, .pillars, .conversation { list-style: none; padding: 0; margin: 12px 0; }
 .q-list li, .site-list li, .results li, .ticket-list li { padding: 7px 0; border-bottom: 1px solid var(--border, #1f2d47); }
