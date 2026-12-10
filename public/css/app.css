@@ -82,6 +82,12 @@ mark { background: var(--warning, #f59e0b); color: #10151f; border-radius: 3px; 
 .q-list li { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border, #1f2d47); background: var(--bg-card, #131c2e); }
 .q-list li a { font-weight: 600; text-decoration: none; color: var(--text-primary, #e6edf7); }
 .q-list li a:hover { color: var(--accent-light, #60a5fa); }
+/* The whole card is the question's link (12-09, UI note #409, Codex's 360 px walk: under an article the related questions
+   hit at 298 x 26 inside cards drawn 48 px and more). One link per card, so its hit area takes the card. */
+.q-list li { position: relative; }
+.q-list li a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.q-list li a:focus-visible { outline: 0; }
+.q-list li a:focus-visible::after { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; }
 .q-site { font-size: .78rem; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--text-muted, #7386a3); }
 .site-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }
 .site-card { display: flex; flex-direction: column; gap: 4px; height: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border, #1f2d47); background: var(--bg-secondary, #101828); color: inherit; text-decoration: none; transition: border-color .15s, transform .15s; }
