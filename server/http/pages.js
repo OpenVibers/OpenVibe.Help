@@ -275,7 +275,7 @@ ${articles.map((a) => html`<article class="faq-item" id="${a.anchor}">
 <h3><a href="${a.path}">${a.question}</a></h3>
 ${textBlock(a.answer)}
 <p class="small"><a href="${a.path}">Open this question on its own page</a></p></article>`)}`
-        : raw(kit.empty({ icon: 'chat', title: 'No questions yet', text: `This site's manifest has no questions yet.${site.state === 'coming' ? ' It is still coming.' : ''} Ask us instead, or read the site's own pages at ${site.domain}.`, action: { href: '/tickets/new', label: 'Ask us instead', icon: 'mail' } }))}
+        : raw(kit.empty({ icon: 'chat', title: 'No questions yet', text: `Nobody has written answers for ${site.name || site.domain} here yet.${site.state === 'coming' ? ' The site is still being built.' : ''} Ask us and we'll answer, or look around ${site.domain} itself.`, action: { href: '/tickets/new', label: 'Ask us instead', icon: 'mail' } }))}
 </section>`,
         });
     });
