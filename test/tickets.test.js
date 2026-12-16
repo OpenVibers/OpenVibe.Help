@@ -178,13 +178,13 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         assert.ok(form.text.includes('class="ovk-btn ovk-btn--primary" type="submit"'), 'the submit is not the primary button');
         assert.ok(form.text.includes('>Open the ticket</span></button>'), 'the submit has no label');
         assert.match(form.text, /\/shared\/kit\.css\?v=/, 'the primary button has no stylesheet');
-        // Every row is drawn the same way: the shared app icon, OpenVibe.<Name> (OpenRestream as itself) and the
+        // Every row is drawn the same way: the shared app icon, OpenVibe.<Name> (OpenRe.Stream as itself) and the
         // domain under it; the domain and the name both answer the search.
         const rowBodies = form.text.split('<label class="site-pick-row"').slice(1).map((s) => s.split('</label>')[0]);
         assert.strictEqual(rowBodies.length, t.ctx.catalog.sites.length, 'a catalog site is missing from the picker');
         for (const body of rowBodies) {
             assert.match(body, /class="ov-appicon"[^>]*>/, 'a row has no app icon');
-            assert.match(body, /class="site-pick-name">(?:OpenVibe\.[^<]+|OpenRestream)</, 'a row does not use the OpenVibe.<Name> style');
+            assert.match(body, /class="site-pick-name">(?:OpenVibe\.[^<]+|OpenRe.Stream)</, 'a row does not use the OpenVibe.<Name> style');
             assert.match(body, /class="site-pick-domain">[a-z0-9.-]+</, 'a row has no domain under the name');
         }
         for (const site of t.ctx.catalog.sites) {
@@ -192,7 +192,7 @@ const SUBJECT = 'Nothing happens when I press Go Live';
             assert.ok(form.text.includes(`data-search="${`${site.fullName} ${site.shortName} ${site.id}`.toLowerCase()}"`), `${site.id} cannot be found by name and domain`);
         }
         assert.match(form.text, /class="site-pick-name">OpenVibe\.Locker</, 'a short manifest name is not shown as OpenVibe.<Name>');
-        assert.match(form.text, /class="site-pick-name">OpenRestream</, 'OpenRestream is not shown as itself');
+        assert.match(form.text, /class="site-pick-name">OpenRe.Stream</, 'OpenRe.Stream is not shown as itself');
         const made = await t.get('/tickets', { as: kim, form: { site: 'openvibe.wiki', subject: 'A wiki question', message: 'How do I cite a source?', page_url: '' }, headers: SAME });
         assert.strictEqual(made.status, 303, made.text.slice(0, 200));
         assert.match(made.headers.get('location'), /^\/tickets\/tkt_/);

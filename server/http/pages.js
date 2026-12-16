@@ -405,7 +405,7 @@ ${notice(problem && problem.detail ? problem.detail : 'You are over the limit fo
 
     /**
      * The site picker: one sheet of every catalog site, sorted by its one name style ("OpenVibe.Locker",
-     * "OpenRestream"), each row the shared app icon the menu draws, that name and the domain under it in small muted
+     * "OpenRe.Stream"), each row the shared app icon the menu draws, that name and the domain under it in small muted
      * text. The picked row carries a check and the field above shows the same icon and name. The search is outside
      * the scrolling list, so it stays at the top; without JavaScript the sheet and its radios still work.
      */
