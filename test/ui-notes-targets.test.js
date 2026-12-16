@@ -1,0 +1,11 @@
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const pages = fs.readFileSync(path.join(__dirname, '..', 'server', 'http', 'pages.js'), 'utf8');
+assert.ok(pages.includes('OpenVibe sites, ${catalog.sites.every'), 'directory leads with user-facing coverage');
+assert.ok(!pages.includes('<code>exposure.state</code>: a site is live'), 'internal exposure.state text is gone');
+assert.ok(pages.includes("i ? ' · ' : ''}<code>${f}</code>"), 'manifest paths are separated');
+assert.ok(pages.includes("First-reply time: not measured yet${stats && stats.unknown ? '' : ' — no ticket here has had a staff reply'}.</strong>"), 'the first-reply line says plainly when no ticket has had a staff reply yet (an honest number, kept)');
+assert.ok(pages.includes("kit.fold({ id: 'site-source'"), 'provenance is collapsed');
+console.log('ui-notes-targets: pass');

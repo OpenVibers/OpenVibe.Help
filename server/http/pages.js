@@ -96,7 +96,7 @@ function createPageRoutes(ctx) {
     /** Where a page's text came from: the manifests it was read from, and when. */
     const provenance = (p, { compact = false } = {}) => {
         const files = p.manifests || (p.manifest ? [p.manifest] : []);
-        return html`<p class="prov small muted">Generated from <a href="${p.url}" rel="noopener nofollow">${p.source || p.name}</a>${files.length ? html` · ${files.map((f) => html`<code>${f}</code>`)}` : ''}${compact ? '' : html` · read ${time(catalog.generatedAt)}`}</p>`;
+        return html`<p class="prov small muted">Generated from <a href="${p.url}" rel="noopener nofollow">${p.source || p.name}</a>${files.length ? html` · ${files.map((f, i) => html`${i ? ' · ' : ''}<code>${f}</code>`)}` : ''}${compact ? '' : html` · read ${time(catalog.generatedAt)}`}</p>`;
     };
 
     const signInPrompt = (what, next) => html`<div class="notice signin-prompt"><p>${what}</p><p><a class="sc-btn sc-primary" href="/auth/login?next=${encodeURIComponent(next)}">Sign in with OpenVibe</a></p></div>`;
@@ -214,7 +214,7 @@ ${raw(foldBlock({
                 seo.jsonLd.itemList('OpenVibe sites', catalog.sites.map((x) => ({ name: x.name, url: `${base()}/sites/${x.id}`, description: x.oneLine })), { url: `${base()}/sites` }),
             ],
             body: html`<h1>Every OpenVibe site</h1>
-<p class="sc-lede">${catalog.sites.length} addresses, ${catalog.sites.every((x) => x.live) ? 'every one live' : `${catalog.sites.filter((x) => x.live).length} of them live`}. The state is the service manifest's own <code>exposure.state</code>: a site is live when a service exposes it live. Everything else on this page is that site's manifest, word for word.</p>
+<p class="sc-lede">${catalog.sites.length} OpenVibe sites, ${catalog.sites.every((x) => x.live) ? 'every one open today' : `${catalog.sites.filter((x) => x.live).length} open today`}. Each card says what the site is for, and the site's own answers follow on its page. The manifest source and read time sit with the card details.</p>
 <p class="small muted">${NO_PROMOTED}</p>
 ${provenance(catalog.source)}
 ${group('live', 'Live', 'These answer today.')}
@@ -263,7 +263,7 @@ ${site.state === 'live'
         ? html`<p class="site-links"><a class="sc-btn sc-primary" href="${site.url}" rel="noopener nofollow">Open ${site.domain}</a>
 <a class="sc-btn" href="${site.updatesUrl}" rel="noopener nofollow">What shipped on ${site.name}</a></p>`
         : notice(html`${site.name} is not serving yet. <a href="${statusHref}" rel="noopener nofollow">See its status on the OpenVibe status page</a>.`, 'warn')}
-${provenance(site.provenance)}
+${raw(kit.fold({ id: 'site-source', title: 'Source and version', body: render(provenance(site.provenance)) }))}
 
 ${site.pillars.length ? html`<section class="sc-sec" aria-labelledby="h-pillars"><h2 id="h-pillars">${site.state === 'live' ? 'What you can do' : 'What it will do'}</h2>
 <ul class="pillars">${site.pillars.map((p) => html`<li><b>${p.title}</b>${p.text ? html` <span class="muted">${p.text}</span>` : ''}</li>`)}</ul></section>` : ''}
