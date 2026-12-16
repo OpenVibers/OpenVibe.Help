@@ -46,7 +46,7 @@ const BLOCK = ['https://openvibe.network/*', 'https://openvibe.chat/*', 'https:/
                 assert.ok(row.search.includes(site.shortName.toLowerCase()), `${row.id} cannot be found by its name`);
             }
             assert.match(form.text, /<span class="site-pick-name">OpenVibe\.Locker<\/span>/, 'Locker is not OpenVibe.Locker');
-            assert.match(form.text, /<span class="site-pick-name">OpenRestream<\/span>/, 'OpenRestream is not shown as itself');
+            assert.match(form.text, /<span class="site-pick-name">OpenRe.Stream<\/span>/, 'OpenRe.Stream is not shown as itself');
             assert.ok(form.text.includes('id="site-search"'), 'the picker has no search box');
             assert.ok(form.text.includes('src="/site-picker.js?v='), 'the picker has no script');
             assert.strictEqual(typeof pages.createPageRoutes, 'function', 'the ticket pages are not built by server/http/pages.js');

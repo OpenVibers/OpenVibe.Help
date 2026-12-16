@@ -56,7 +56,7 @@ function shortSiteName(name) {
 }
 
 /**
- * A site's name as the menu spells it: OpenVibe.<name>, except a brand that already starts with Open (OpenRestream).
+ * A site's name as the menu spells it: OpenVibe.<name>, except a brand that already starts with Open (OpenRe.Stream).
  * A manifest that names "OpenVibe.Actor" is not prefixed twice, and every row of a list reads the same way.
  */
 function fullSiteName(name) {
@@ -216,7 +216,7 @@ function buildSites() {
             id: e.domain,
             // "OpenVibe.Actor" in a list of OpenVibe sites reads as "Actor"; ai.openvibe.services reads as "AI".
             shortName: shortSiteName(e.name || e.domain),
-            // The one name style of a list: "OpenVibe.Locker", "OpenVibe.Actor", and "OpenRestream" as itself.
+            // The one name style of a list: "OpenVibe.Locker", "OpenVibe.Actor", and "OpenRe.Stream" as itself.
             fullName: fullSiteName(e.name || e.domain),
             // The shared app icon the menu draws for this site (openvibe-shared/ov-icons, server-side).
             appIcon: appIconOf(e),
