@@ -110,7 +110,7 @@ function createPageRoutes(ctx) {
         const sample = stats && stats.answered && stats.answered < 5 ? ` (${stats.answered} ticket${stats.answered === 1 ? '' : 's'} so far)` : '';
         const measured = stats && stats.answered
             ? html`<strong>Median first reply: ${replyTime(stats.medianMs)}${sample}.</strong>`
-            : html`<strong>First-reply time: not measured yet${stats && stats.unknown ? '' : ' — no ticket here has had a staff reply'}.</strong>`;
+            : html`<strong>First-reply time: not enough data yet.</strong>`;
         return notice(html`Tickets go to the OpenVibe team, not a bot; the conversation stays on this ticket. ${measured}`, 'info');
     };
     const measuredReplies = async () => {

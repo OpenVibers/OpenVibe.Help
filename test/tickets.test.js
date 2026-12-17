@@ -321,8 +321,7 @@ const SUBJECT = 'Nothing happens when I press Go Live';
             const empty = await tp.get('/tickets/new');
             assert.strictEqual(empty.status, 401);
             assert.ok(empty.text.includes('Tickets go to the OpenVibe team, not a bot'), 'no person, no bot stated');
-            assert.ok(empty.text.includes('First-reply time: not measured yet'), 'an unmeasured time was invented');
-            assert.ok(empty.text.includes('no ticket here has had a staff reply'), 'the reason is not stated');
+            assert.ok(empty.text.includes('First-reply time: not enough data yet'), 'an unmeasured time was invented');
 
             const writer = tp.network.addUser('writer');
             const helper = tp.network.addUser('helper', { role: 'admin' });
