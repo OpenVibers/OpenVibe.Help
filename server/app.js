@@ -121,6 +121,17 @@ async function createApp(opts = {}) {
     }));
     app.use(cookieParser());
 
+    // IndexNow (plan-seo-agents-1216, 12-17): a configured key answers at /<key>.txt and lets the boot ping tell search
+    // engines the public pages changed. With no key the client is disabled and nothing is served or sent.
+    ctx.indexnow = require('openvibe-shared/indexnow').createIndexNow({
+        host: config.baseUrl,
+        key: opts.indexNowKey != null ? String(opts.indexNowKey) : config.indexnow.key,
+        ...(opts.indexNowFetch ? { fetch: opts.indexNowFetch } : {}),
+        ...(opts.indexNowForce ? { force: true } : {}),
+        log: (message) => log.warn(message),
+    });
+    if (ctx.indexnow.enabled) app.use(ctx.indexnow.keyFile);
+
     // ── Machine endpoints ───────────────────────────────────
     app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'openvibe-help', version: VERSION }));
     release.mount(app, { registry: metrics.registry });

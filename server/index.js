@@ -31,6 +31,12 @@ async function start() {
         console.log(`[OpenVibe.Help] ${config.nodeEnv} on http://${config.host}:${config.port} (public ${config.baseUrl}) (db ${ctx.s.db.store})`);
     });
     server.keepAliveTimeout = 65_000;
+    // Every public page changed with this deploy's catalog, so tell IndexNow once (batched by Shared; disabled with no key).
+    if (ctx.indexnow.enabled) {
+        const urls = require('./http/discovery').indexNowUrls(config, ctx.catalog);
+        ctx.indexnow.pingSoon(urls);
+        console.log(`[OpenVibe.Help] IndexNow queued ${urls.length} public URLs`);
+    } else console.log('[OpenVibe.Help] IndexNow disabled: no configured key');
     // telemetry_samples rows older than 14 days go: a minute after start, then daily (openvibe-sdk/telemetry).
     ctx.retention = startTelemetryRetention({ db: ctx.s.db, log: ctx.log || console, olderThanDays: 14 });
     // The request collector aggregates in memory and has no timer of its own (openvibe-sdk 0.46 createHttpTelemetry):
