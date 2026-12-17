@@ -72,6 +72,30 @@ const PRIVATE = ['/auth/', '/api/'];
             for (const p of PRIVATE) assert.ok(!r.text.includes(`https://openvibe.help${p}`), `private path in llms-full.txt: ${p}`);
         });
 
+        await check('agent discovery links real docs and OpenAPI, with public reads and private tickets', async () => {
+            const discovery = await t.get('/.well-known/agent.json');
+            assert.strictEqual(discovery.status, 200);
+            const manifest = JSON.parse(discovery.text);
+            assert.strictEqual(manifest.docs, 'https://openvibe.help/docs');
+            assert.strictEqual(manifest.openapi, 'https://openvibe.help/openapi.json');
+            assert.ok(!('mcp' in manifest));
+            const docs = await t.get('/docs');
+            assert.strictEqual(docs.status, 200);
+            assert.match(docs.headers.get('content-type'), /^text\/html/);
+            assert.match(docs.text, /API guide[\s\S]*href="\/openapi\.json"/);
+            const twin = await t.get('/docs.md');
+            assert.strictEqual(twin.status, 200);
+            assert.match(twin.headers.get('content-type'), /^text\/markdown/);
+            assert.match(twin.text, /API guide/);
+            const doc = JSON.parse((await t.get('/openapi.json')).text);
+            assert.strictEqual(doc.externalDocs.url, manifest.docs);
+            assert.ok(doc.paths['/api/v1/sites'].get);
+            assert.ok(doc.paths['/api/v1/articles'].get);
+            assert.strictEqual((await t.get('/api/v1/sites')).status, 200);
+            assert.strictEqual((await t.get('/api/v1/articles?q=live')).status, 200);
+            assert.strictEqual((await t.get('/api/v1/tickets')).status, 401);
+        });
+
         await check('home page: WebSite + the site\'s primary type, the same for every crawler', async () => {
             const r = await t.get('/');
             assert.strictEqual(r.status, 200);

@@ -623,6 +623,18 @@ ${out.next ? html`<p><a href="/staff?state=${encodeURIComponent(state)}${site ? 
         });
     });
 
+    r.get('/docs', (req, res) => page(req, res, {
+        index: true, cache: PUBLIC_CACHE, title: 'OpenVibe.Help API guide',
+        body: html`<h1>OpenVibe.Help API guide</h1>
+<p>Read the sites and answers published by OpenVibe.Help. The public reads below do not need a token.</p>
+<h2>Find an answer</h2>
+<ul><li><a href="/api/v1/sites"><code>GET /api/v1/sites</code></a> lists sites and catalog sources. Read <code>GET /api/v1/sites/{id}</code> for a single site.</li>
+<li><a href="/api/v1/articles?q=live"><code>GET /api/v1/articles?q=live</code></a> searches the generated help answers. Omit <code>q</code> to list them; <code>limit</code> accepts up to 100 results.</li></ul>
+<h2>Support tickets</h2>
+<p>Tickets are private. <code>GET /api/v1/tickets</code> lists your tickets with your own Network session or a person's Network bearer token. Apps and service tokens are not accepted for ticket operations. Other people cannot read your ticket, except support staff.</p>
+<p>See the <a href="/openapi.json">OpenAPI document</a> for the mounted endpoints and error responses, and <a href="/.well-known/agent.json">agent discovery</a> for the site links.</p>`,
+    }));
+
     // ── The update log ───────────────────────────────────────
     r.get('/updates', (req, res) => page(req, res, {
         index: true, cache: PUBLIC_CACHE,

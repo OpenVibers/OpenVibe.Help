@@ -46,6 +46,7 @@ function publicPages(catalog) {
         { path: '/', changefreq: 'weekly', priority: 1.0, title: 'OpenVibe.Help home', text: 'Search the answers of every OpenVibe site, browse the sites one by one, or open a support ticket that stays one conversation.' },
         { path: '/sites', changefreq: 'weekly', priority: 0.9, title: 'Every OpenVibe site', text: `${catalog.sites.length} OpenVibe sites with what each one is, whether it is live yet, and its own questions and answers.` },
         { path: '/search', changefreq: 'weekly', priority: 0.7, title: 'Search the help centre', text: 'Search every OpenVibe site\'s own answers, and the whole network through OpenVibe.Search.' },
+        { path: '/docs', changefreq: 'monthly', priority: 0.5, title: 'OpenVibe.Help API guide', text: 'Find sites and answers with the public JSON API, and read the authentication rules for private support tickets.' },
         { path: '/updates', changefreq: 'daily', priority: 0.5, title: `What shipped on ${SITE_NAME}`, text: 'This site\'s update log, from the network changelog feed.' },
     ];
     const sites = catalog.sites.map((s) => ({
@@ -88,6 +89,7 @@ function createDiscoveryRoutes(ctx) {
                     { title: 'OpenVibe.Help', url: abs('/'), note: 'search the answers, browse the sites, open a ticket' },
                     { title: 'Every OpenVibe site', url: abs('/sites'), note: `${catalog.sites.length} sites with their state and their own words` },
                     { title: 'Search', url: abs('/search?q=help'), note: 'the help articles and the network, in two sections' },
+                    { title: 'API guide', url: abs('/docs'), note: 'public reads, private tickets and OpenAPI' },
                     { title: `What shipped on ${SITE_NAME}`, url: abs('/updates') },
                 ] },
                 { title: 'Sites', links: catalog.sites.map((s) => ({ title: s.name, url: abs(`/sites/${s.id}`), note: `${s.live ? 'live' : 'coming'} — ${s.oneLine}` })) },

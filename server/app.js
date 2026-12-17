@@ -164,7 +164,7 @@ async function createApp(opts = {}) {
         const site = String(config.baseUrl).replace(/\/+$/, '');
         app.get('/openapi.json', require('./http/openapi-routes').openapiRoute(app, {
             title: `${d.name} API`, description: d.purpose, version: require('../package.json').version, baseUrl: site,
-            docs: `${site}/llms-full.txt`,
+            docs: new URL(d.docs, site).href,
             files: ['http/api.js'].map((f) => require('path').join(__dirname, f)),
         }));
     }
@@ -185,8 +185,8 @@ async function createApp(opts = {}) {
             render: require('./agent-pages').createAgentPages({ router: pageRoutes, host: new URL(config.baseUrl).hostname }).renderPublicPage,
         });
         app.use((req, res, next) => {
-            // The manifest exactly: the rest of /.well-known/ (security.txt) belongs to the app.
-            if (req.path === '/.well-known/agent.json') return agentRouter(req, res, next);
+            // Forward only Shared discovery documents. Other .well-known routes stay owned by Help.
+            if (['/.well-known/agent.json', '/.well-known/mcp.json', '/.well-known/mcp'].includes(req.path)) return agentRouter(req, res, next);
             const p = String(req.path || '');
             if (p.endsWith('.md') || (req.query && req.query.format === 'markdown')
                 || req.accepts(['html', 'text/markdown']) === 'text/markdown') return agentRouter(req, res, next);
