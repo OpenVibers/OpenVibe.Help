@@ -67,6 +67,17 @@ function createDiscoveryRoutes(ctx) {
     const abs = (p) => `${site}${p}`;
     const TEXT = cache.htmlHeaders({ maxAge: 3600 });
     const pages = publicPages(catalog);
+    const commandLine = () => `## Command line
+
+Public help JSON and Markdown with curl and jq:
+
+\`\`\`sh
+curl -fsS "${abs('/api/v1/sites')}" | jq '.count'
+curl -fsS "${abs('/api/v1/sites/openvibe.live')}" | jq '{name, state, questions: (.faq | length)}'
+curl -fsS "${abs('/api/v1/articles?q=live')}" | jq '.articles[0] | {question, url}'
+curl -fsS -H "Accept: text/markdown" "${abs('/docs')}" | head -20
+\`\`\`
+`;
 
     r.get('/robots.txt', (_req, res) => {
         res.type('text/plain').set('Cache-Control', TEXT).send(
@@ -115,7 +126,7 @@ function createDiscoveryRoutes(ctx) {
     // Every one of Help's own pages is linked at its Markdown twin (AGT-5; openvibe-shared 4.108.0 leaves /api/ paths
     // and other sites' links as they are). What an agent may skip for a shorter context is in `optional`, last.
     r.get('/llms.txt', (_req, res) => {
-        res.type('text/plain').set('Cache-Control', TEXT).send(seo.llmsTxt({
+        const llms = seo.llmsTxt({
             name: SITE_NAME,
             markdown: true,
             base: site,
@@ -134,6 +145,9 @@ function createDiscoveryRoutes(ctx) {
                     { title: 'Every site (JSON)', url: abs('/api/v1/sites') },
                     { title: 'One site (JSON)', url: abs(`/api/v1/sites/${catalog.sites[0] ? catalog.sites[0].id : 'openvibe.network'}`) },
                     { title: 'The articles (JSON, ?q= ranks them)', url: abs('/api/v1/articles?q=live') },
+                    { title: 'OpenAPI description', url: abs('/openapi.json'), note: 'this service\'s public API' },
+                    { title: 'Agent descriptor', url: abs('/.well-known/agent.json'), note: 'API, OpenAPI, MCP and policy' },
+                    { title: 'MCP servers', url: abs('/.well-known/mcp.json'), note: 'the OpenVibe network MCP server' },
                     { title: 'Release metadata (JSON)', url: abs('/release.json') },
                 ] },
             ],
@@ -145,8 +159,10 @@ function createDiscoveryRoutes(ctx) {
                 { title: 'OpenVibe.Search', url: 'https://search.openvibe.network', note: 'the network\'s own index, the "From across OpenVibe" half of /search' },
                 { title: 'OpenVibe.Services', url: 'https://openvibe.services', note: 'apps, keys and capability grants' },
                 { title: 'OpenVibe.Network', url: 'https://openvibe.network', note: 'accounts, apps and grants' },
+                { title: 'The OpenVibe network for agents', url: 'https://openvibe.network/agents', note: 'every site and tool, MCP tools and CLI recipes' },
             ],
-        }));
+        });
+        res.type('text/plain').set('Cache-Control', TEXT).send(`${llms}\n${commandLine()}`);
     });
 
     r.get('/llms-full.txt', (_req, res) => {
@@ -156,7 +172,10 @@ function createDiscoveryRoutes(ctx) {
             summary: 'Every public page of OpenVibe.Help, one line each: the site, and every question each site answers about itself.',
             base: site,
             maxBytes: 256 * 1024,
-            sections: [{ title: 'Pages', pages: entries }],
+            sections: [
+                { title: 'Pages', pages: entries },
+                { title: 'Command line', pages: [{ title: 'curl and jq recipes', url: abs('/llms.txt'), text: commandLine().replace(/^## Command line\n\n/, '') }] },
+            ],
         }));
     });
 
