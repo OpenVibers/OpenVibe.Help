@@ -75,6 +75,43 @@ function createDiscoveryRoutes(ctx) {
             + `# Agent manifest: ${abs('/.well-known/agent.json')}\n`);
     });
 
+    // The public answers as RSS and Atom through openvibe-shared/seo.feedXml; the content's revision date from
+    // STATUS.json is the feed's stable updated value (never the boot clock).
+    const feedStamp = () => siteUpdated() || '1970-01-01T00:00:00.000Z';
+    function feedItems() {
+        return catalog.articles.slice(0, 50).map((a) => {
+            const url = abs(a.path);
+            return {
+                title: String(a.question || 'Answer').slice(0, 160),
+                link: url,
+                guid: url,
+                description: `${String(a.answer || '').replace(/\s+/g, ' ').trim().slice(0, 400)} (Answered by ${a.siteName}.)`.slice(0, 500),
+                published: feedStamp(),
+                updated: feedStamp(),
+            };
+        });
+    }
+    const sendFeed = (req, res, format) => {
+        const items = feedItems();
+        const xml = seo.feedXml({
+            title: 'OpenVibe.Help — answers',
+            link: abs('/sites'),
+            description: DESCRIPTION,
+            language: 'en',
+            publisher: { name: SITE_NAME, url: abs('/') },
+            updated: feedStamp(),
+            selfUrl: abs(format === 'rss' ? '/feed.xml' : '/feed.atom'),
+            items,
+        }, { format });
+        const etag = `"${require('crypto').createHash('sha256').update(xml).digest('hex').slice(0, 32)}"`;
+        res.type(format === 'rss' ? 'application/rss+xml' : 'application/atom+xml').set('Cache-Control', 'public, max-age=300').set('ETag', etag);
+        const inm = req.headers && req.headers['if-none-match'];
+        if (inm && String(inm).split(',').some((t) => t.trim() === etag || t.trim() === `W/${etag}`)) return res.status(304).end();
+        return res.send(xml);
+    };
+    r.get('/feed.xml', (req, res) => sendFeed(req, res, 'rss'));
+    r.get('/feed.atom', (req, res) => sendFeed(req, res, 'atom'));
+
     // Every one of Help's own pages is linked at its Markdown twin (AGT-5; openvibe-shared 4.108.0 leaves /api/ paths
     // and other sites' links as they are). What an agent may skip for a shorter context is in `optional`, last.
     r.get('/llms.txt', (_req, res) => {
@@ -102,6 +139,7 @@ function createDiscoveryRoutes(ctx) {
             ],
             // llmstxt.org's "## Optional": what an agent may skip when it needs a shorter context.
             optional: [
+                { title: 'Feeds', url: abs('/feed.xml'), note: `RSS, and Atom at ${abs('/feed.atom')}` },
                 { title: 'Sitemap', url: abs('/sitemap.xml') },
                 { title: 'Full text for language models', url: abs('/llms-full.txt') },
                 { title: 'OpenVibe.Search', url: 'https://search.openvibe.network', note: 'the network\'s own index, the "From across OpenVibe" half of /search' },

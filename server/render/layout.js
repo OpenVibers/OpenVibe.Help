@@ -14,6 +14,7 @@ const ovServe = require('openvibe-shared/serve');
 const fs = require('fs');
 const path = require('path');
 const appIcon = require('openvibe-shared/app-icon');
+const seo = require('openvibe-shared/seo');
 const frame = require('openvibe-shared/frame');
 const { foldBlock } = require('./short');
 const shell = require('openvibe-shared/shell');
@@ -99,6 +100,7 @@ function renderPage(o) {
         footer,
         head: `<meta name="referrer" content="${o.noReferrer ? 'no-referrer' : 'strict-origin-when-cross-origin'}">
 ${appIcon.headTags({ site: 'help' })}
+${seo.feedLinkTags({ rss: '/feed.xml', atom: '/feed.atom', title: 'OpenVibe.Help — answers' })}
 <link rel="stylesheet" href="${asset('css/app.css')}">
 ${(o.css || []).map((rel) => `<link rel="stylesheet" href="${asset(rel)}">`).join('\n')}
 <!-- The shared showcase stylesheet on every page, not only the home: inner pages use its buttons (sc-btn), and without it a sign-in button drew as a bare link (phone sweep, 2026-11-01). It is scoped to its own sc- classes. -->
