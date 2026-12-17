@@ -6,6 +6,6 @@ const pages = fs.readFileSync(path.join(__dirname, '..', 'server', 'http', 'page
 assert.ok(pages.includes('OpenVibe sites, ${catalog.sites.every'), 'directory leads with user-facing coverage');
 assert.ok(!pages.includes('<code>exposure.state</code>: a site is live'), 'internal exposure.state text is gone');
 assert.ok(pages.includes("i ? ' · ' : ''}<code>${f}</code>"), 'manifest paths are separated');
-assert.ok(pages.includes("First-reply time: not measured yet${stats && stats.unknown ? '' : ' — no ticket here has had a staff reply'}.</strong>"), 'the first-reply line says plainly when no ticket has had a staff reply yet (an honest number, kept)');
+assert.ok(pages.includes('First-reply time: not enough data yet.</strong>'), 'the first-reply line says plainly when there is not enough data yet');
 assert.ok(pages.includes("kit.fold({ id: 'site-source'"), 'provenance is collapsed');
 console.log('ui-notes-targets: pass');
