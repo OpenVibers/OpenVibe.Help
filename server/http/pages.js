@@ -111,7 +111,7 @@ function createPageRoutes(ctx) {
         const measured = stats && stats.answered
             ? html`<strong>Median first reply: ${replyTime(stats.medianMs)}${sample}.</strong>`
             : html`<strong>First-reply time: not measured yet${stats && stats.unknown ? '' : ' — no ticket here has had a staff reply'}.</strong>`;
-        return notice(html`A person on the OpenVibe team replies here, not a bot; the conversation stays on this ticket. ${measured}`, 'info');
+        return notice(html`Tickets go to the OpenVibe team, not a bot; the conversation stays on this ticket. ${measured}`, 'info');
     };
     const measuredReplies = async () => {
         // A read that failed is not the same as no reply: the page then says "not measured yet" and stops there.
