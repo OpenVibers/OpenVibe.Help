@@ -2,7 +2,7 @@
   "name": "openvibe-help",
   "version": "0.1.0",
   "private": true,
-  "description": "OpenVibe.Help \u2014 Answers, support and a way to reach people.",
+  "description": "OpenVibe.Help — Answers, support and a way to reach people.",
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
@@ -23,7 +23,7 @@
     "helmet": "^8.1.0",
     "iovalkey": "^0.4.0",
     "openvibe-contracts": "https://git.openvibe.codes/api/v1/repos/openvibers/openvibe.contracts/archive/v0.467.0.tar.gz",
-    "openvibe-publishing": "https://codeload.github.com/OpenVibers/OpenVibe.Publishing/tar.gz/refs/tags/v1.7.0",
+    "openvibe-publishing": "https://git.openvibe.codes/api/v1/repos/openvibers/openvibe.publishing/archive/v1.10.0.tar.gz",
     "openvibe-sdk": "https://git.openvibe.codes/api/v1/repos/openvibers/openvibe.sdk/archive/v0.216.0.tar.gz",
     "openvibe-shared": "https://git.openvibe.codes/api/v1/repos/openvibers/openvibe.shared/archive/v4.461.0.tar.gz",
     "pg": "^8.23.0"
