@@ -8,7 +8,10 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { boot, check, done } = require('./helpers/boot');
+
+const jq = (selector, body) => JSON.parse(execFileSync('jq', ['-c', selector], { input: body, encoding: 'utf8' }).trim());
 
 const STATUS_UPDATED = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'STATUS.json'), 'utf8')).updated;
 // llms.txt names the public machine endpoints on purpose, so only sign-in and the API are private there.
@@ -42,7 +45,7 @@ const PRIVATE = ['/auth/', '/api/'];
             for (const p of PRIVATE) assert.ok(!r.text.includes(`https://openvibe.help${p}`), `private path in sitemap: ${p}`);
         });
 
-        await check('llms.txt: 200 text/plain, real links, nothing private', async () => {
+        await check('llms.txt: 200 text/plain, real links, command line and agent links, nothing private', async () => {
             const r = await t.get('/llms.txt');
             assert.strictEqual(r.status, 200);
             assert.match(r.headers.get('content-type'), /^text\/plain/);
@@ -55,7 +58,44 @@ const PRIVATE = ['/auth/', '/api/'];
             assert.ok(r.text.includes('(https://openvibe.services)'), 'no pointer to the developer platform');
             assert.ok(r.text.includes('https://openvibe.help/sitemap.xml'), 'sitemap not listed');
             assert.ok(r.text.includes('(https://openvibe.help/llms-full.txt)'), 'llms-full.txt not listed');
+            assert.strictEqual((r.text.match(/## Command line/g) || []).length, 1, 'one Command line section');
+            assert.ok(r.text.includes('curl -fsS "https://openvibe.help/api/v1/sites" | jq \'.count\''), 'sites recipe');
+            assert.ok(r.text.includes('curl -fsS "https://openvibe.help/api/v1/sites/openvibe.live" | jq'), 'site recipe');
+            assert.ok(r.text.includes('curl -fsS "https://openvibe.help/api/v1/articles?q=live" | jq'), 'articles recipe');
+            assert.ok(r.text.includes('-H "Accept: text/markdown" "https://openvibe.help/docs"'), 'Markdown docs recipe');
+            assert.ok(r.text.includes('https://openvibe.help/.well-known/agent.json'), 'agent descriptor linked');
+            assert.ok(r.text.includes('https://openvibe.help/.well-known/mcp.json'), 'MCP card linked');
+            assert.ok(r.text.includes('https://openvibe.help/openapi.json'), 'OpenAPI linked');
+            assert.ok(r.text.includes('https://openvibe.network/agents'), 'network agent front door linked');
             for (const p of ['/auth/']) assert.ok(!r.text.includes(`https://openvibe.help${p}`), `private path in llms.txt: ${p}`);
+        });
+
+        await check('documented CLI recipes run on Help fixtures and /docs answers Markdown', async () => {
+            const sitesRes = await t.get('/api/v1/sites');
+            assert.strictEqual(sitesRes.status, 200);
+            const sitesBody = sitesRes.json();
+            assert.strictEqual(jq('.count', sitesRes.text), sitesBody.sites.length, 'sites recipe count matches the fixture');
+            assert.ok(sitesBody.sites.length > 0);
+
+            const siteRes = await t.get('/api/v1/sites/openvibe.live');
+            assert.strictEqual(siteRes.status, 200);
+            const siteBody = siteRes.json();
+            assert.deepStrictEqual(jq('{name, state, questions: (.faq | length)}', siteRes.text), {
+                name: siteBody.name, state: siteBody.state, questions: siteBody.faq.length,
+            }, 'site recipe selector extracts real fixture values');
+
+            const articlesRes = await t.get('/api/v1/articles?q=live');
+            assert.strictEqual(articlesRes.status, 200);
+            const articlesBody = articlesRes.json();
+            const first = jq('.articles[0] | {question, url}', articlesRes.text);
+            assert.strictEqual(first.question, articlesBody.articles[0].question);
+            assert.strictEqual(first.url, articlesBody.articles[0].url);
+            assert.ok(first.question && first.url);
+
+            const docs = await t.get('/docs', { headers: { accept: 'text/markdown' } });
+            assert.strictEqual(docs.status, 200);
+            assert.match(docs.headers.get('content-type') || '', /^text\/markdown/);
+            assert.match(docs.text, /API guide/);
         });
 
         await check('llms-full.txt: 200 text/plain, the site title, and every page the sitemap lists', async () => {
@@ -69,7 +109,9 @@ const PRIVATE = ['/auth/', '/api/'];
             assert.ok(locs.length >= 2, `sitemap too small: ${locs.length}`);
             for (const loc of locs) assert.ok(r.text.includes(loc), `llms-full.txt is missing ${loc}`);
             assert.ok(r.text.includes('URL: https://openvibe.help/updates\n'), 'no /updates entry');
-            for (const p of PRIVATE) assert.ok(!r.text.includes(`https://openvibe.help${p}`), `private path in llms-full.txt: ${p}`);
+            assert.ok(r.text.includes('Command line') && r.text.includes('curl -fsS "https://openvibe.help/api/v1/sites" | jq'), 'llms-full has the command-line recipes');
+            for (const p of ['/auth/', '/tickets', '/staff']) assert.ok(!r.text.includes(`https://openvibe.help${p}`), `private path in llms-full.txt: ${p}`);
+            assert.ok(!r.text.includes('/api/v1/tickets'), 'private tickets API stays out of llms-full');
         });
 
         await check('agent discovery links real docs and OpenAPI, with public reads and private tickets', async () => {
