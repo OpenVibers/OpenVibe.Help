@@ -152,9 +152,9 @@ ${ticketPromise(replies)}
         if (solved) stats.push([`${n(solved)} tickets`, 'solved by the people who run OpenVibe']);
         const hero = showcase.hero({
             eyebrow: `${SITE_NAME} · ${TAGLINE}`,
-            title: 'How can we help?',
-            accent: 'Every OpenVibe site in one place.',
-            lede: `The answers come from the sites themselves: each product's own manifest, kept word for word, with a link back to where it was read. Search it, or open a ticket and it stays one conversation.`,
+            title: 'Search for answers about any OpenVibe site,',
+            accent: 'browse help by product, or open a support ticket.',
+            lede: `Each answer comes from the site's own manifest, kept word for word, with a link back to where it was read: search every site or browse one by one, and open a ticket that stays one conversation.`,
             actions: signedIn(req)
                 ? [{ label: 'Your tickets', href: '/tickets' }, { label: 'Open a ticket', href: '/tickets/new', primary: true }]
                 : [{ label: 'Search the answers', href: '#search', primary: true }, { label: 'Sign in to open a ticket', href: '/auth/login?next=%2Ftickets%2Fnew' }],
@@ -216,7 +216,7 @@ ${raw(foldBlock({
             body: html`<h1>Every OpenVibe site</h1>
 <p class="sc-lede">${catalog.sites.length} OpenVibe sites, ${catalog.sites.every((x) => x.live) ? 'every one open today' : `${catalog.sites.filter((x) => x.live).length} open today`}. Each card says what the site is for, and the site's own answers follow on its page. The manifest source and read time sit with the card details.</p>
 <p class="small muted">${NO_PROMOTED}</p>
-${provenance(catalog.source)}
+${raw(kit.fold({ id: 'sites-source', title: 'Source and version', body: render(provenance(catalog.source)) }))}
 ${group('live', 'Live', 'These answer today.')}
 ${group('coming', 'Coming', 'Registered in the catalog, not serving yet, or serving something else for now.')}`,
         });
@@ -639,7 +639,9 @@ ${out.next ? html`<p><a href="/staff?state=${encodeURIComponent(state)}${site ? 
     r.get('/updates', (req, res) => page(req, res, {
         index: true, cache: PUBLIC_CACHE,
         title: `What shipped on ${SITE_NAME}`,
-        body: raw(frame.updatesBody({ service: 'help', siteName: SITE_NAME }) + `<script src="${ovServe.url('shipped.js')}" defer></script>`),
+        body: raw(frame.updatesBody({ service: 'help', siteName: SITE_NAME })
+            + `<p class="small muted">Without JavaScript or for a plain dated log: <a href="https://openvibe.network/updates?site=help">Read What shipped on OpenVibe.Help on openvibe.network</a>.</p>`
+            + `<script src="${ovServe.url('shipped.js')}" defer></script>`),
     }));
 
     // ── Discovery: robots.txt, sitemap.xml, llms.txt, llms-full.txt ──

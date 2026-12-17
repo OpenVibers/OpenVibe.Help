@@ -7,5 +7,7 @@ assert.ok(pages.includes('OpenVibe sites, ${catalog.sites.every'), 'directory le
 assert.ok(!pages.includes('<code>exposure.state</code>: a site is live'), 'internal exposure.state text is gone');
 assert.ok(pages.includes("i ? ' · ' : ''}<code>${f}</code>"), 'manifest paths are separated');
 assert.ok(pages.includes('First-reply time: not enough data yet.</strong>'), 'the first-reply line says plainly when there is not enough data yet');
-assert.ok(pages.includes("kit.fold({ id: 'site-source'"), 'provenance is collapsed');
+assert.ok(pages.includes("kit.fold({ id: 'site-source'"), 'provenance is collapsed on site pages');
+assert.ok(pages.includes("kit.fold({ id: 'sites-source'"), 'directory provenance is collapsed (/sites)');
+assert.ok(pages.includes('openvibe.network/updates?site=help'), 'updates Markdown has the filtered HTML fallback link');
 console.log('ui-notes-targets: pass');
