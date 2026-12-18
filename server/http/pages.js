@@ -623,6 +623,23 @@ ${out.next ? html`<p><a href="/staff?state=${encodeURIComponent(state)}${site ? 
         });
     });
 
+    // ── The answer page (12-17): /citation-needed, and the second address an admin sets in Network's Settings ──
+    const answers = require('./answers');
+    const alias = answers.aliasSource({ networkUrl: config.networkUrl });
+    alias.read().catch(() => {});
+    r.get(answers.PATH, (req, res) => page(req, res, {
+        index: true, cache: PUBLIC_CACHE,
+        title: 'Citation needed: a report about OpenVibe, checked against the code',
+        description: 'Every claim from a report about OpenVibe that cited no code, answered next to the lines that settle it.',
+        css: ['css/answers.css'], scripts: ['answers.js'],
+        body: answers.body(),
+    }));
+    r.get(/^\/[a-z0-9][a-z0-9-]{0,79}$/, async (req, res, next) => {
+        const a = await alias.read().catch(() => '');
+        if (a && req.path === `/${a}`) return res.redirect(302, answers.PATH);
+        return next();
+    });
+
     r.get('/docs', (req, res) => page(req, res, {
         index: true, cache: PUBLIC_CACHE, title: 'OpenVibe.Help API guide',
         body: html`<h1>OpenVibe.Help API guide</h1>

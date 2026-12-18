@@ -1,0 +1,99 @@
+/* The answer page (/citation-needed, 12-17): claims beside the code that settles them. Theme tokens only. */
+.cn { --cn-ok: var(--success, #22c55e); --cn-bad: var(--danger, #ef4444); --cn-warn: var(--warning, #f59e0b); --cn-info: var(--accent, #60a5fa);
+    --cn-line: var(--border, rgba(255, 255, 255, .1)); --cn-card: var(--bg-secondary, #111826); --cn-muted: var(--text-muted, #7d8aa0);
+    --cn-ease: var(--ov-ease-out, cubic-bezier(.2, .9, .25, 1)); max-width: 1040px; margin: 0 auto; }
+
+/* ── The hero ── */
+.cn-hero { position: relative; padding: 12px 0 8px; isolation: isolate; }
+.cn-hero::before { content: ""; position: absolute; inset: -60px -10% auto; height: 340px; z-index: -1; pointer-events: none;
+    background: radial-gradient(40% 60% at 20% 30%, color-mix(in srgb, var(--cn-info) 22%, transparent), transparent 70%),
+                radial-gradient(35% 55% at 80% 10%, color-mix(in srgb, var(--cn-bad) 14%, transparent), transparent 70%); filter: blur(6px); }
+.cn-kicker { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--cn-info); }
+.cn-title { margin: 6px 0 10px; font-size: clamp(36px, 7vw, 68px); line-height: 1; letter-spacing: -.04em; text-wrap: balance; }
+.cn-sup { margin-left: .12em; font-size: .34em; vertical-align: super; color: var(--cn-info); font-weight: 600; letter-spacing: 0; }
+.cn-anim .cn-sup { display: inline-block; animation: cnBlink 2.4s ease-in-out infinite; }
+.cn-lede { max-width: 64ch; margin: 0 0 22px; font-size: clamp(16px, 2.1vw, 19px); line-height: 1.6; color: var(--text-secondary, #a8b3c4); }
+.cn-score { list-style: none; margin: 0 0 16px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.cn-score li { margin: 0; padding: 16px; border: 1px solid var(--cn-line); border-radius: 16px; background: var(--cn-card); }
+.cn-score b { display: block; font-size: clamp(30px, 4.5vw, 44px); line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--text-primary, #e6edf7); }
+.cn-score span { display: block; margin-top: 6px; font-size: 13.5px; color: var(--cn-muted); }
+.cn-score .cn-score--zero { border-color: color-mix(in srgb, var(--cn-bad) 45%, var(--cn-line)); background: color-mix(in srgb, var(--cn-bad) 8%, var(--cn-card)); }
+.cn-score .cn-score--zero b { color: var(--cn-bad); }
+.cn-legend { list-style: none; margin: 0 0 26px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.cn-chip { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+.cn-chip b { font-variant-numeric: tabular-nums; }
+.cn-chip--bad { color: var(--cn-bad); background: color-mix(in srgb, var(--cn-bad) 13%, transparent); }
+.cn-chip--warn { color: var(--cn-warn); background: color-mix(in srgb, var(--cn-warn) 13%, transparent); }
+.cn-chip--ok { color: var(--cn-ok); background: color-mix(in srgb, var(--cn-ok) 13%, transparent); }
+.cn-chip--info { color: var(--cn-info); background: color-mix(in srgb, var(--cn-info) 13%, transparent); }
+
+/* ── The claims ── */
+.cn-claims { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; counter-reset: cn; }
+.cn-claim { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1.25fr); align-items: start; gap: 0; margin: 0; }
+.cn-said { position: relative; padding: 16px 18px; border: 1px dashed color-mix(in srgb, var(--cn-muted) 55%, transparent); border-radius: 16px; background: transparent; }
+.cn-none { display: inline-block; margin-bottom: 8px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--cn-muted); background: color-mix(in srgb, var(--cn-muted) 14%, transparent); }
+.cn-said blockquote { position: relative; margin: 0; font-size: 15px; line-height: 1.55; color: var(--text-secondary, #a8b3c4); font-style: italic; }
+.cn-num { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; font-style: normal; font-size: 12px; font-weight: 700;
+    color: var(--text-primary, #e6edf7); background: color-mix(in srgb, var(--cn-muted) 22%, transparent); vertical-align: 1px; }
+.cn-claim--false .cn-said blockquote { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--cn-bad) 70%, transparent); text-decoration-thickness: 2px; }
+.cn-arrow { position: relative; align-self: start; height: 2px; margin: 44px 6px 0; background: linear-gradient(90deg, color-mix(in srgb, var(--cn-muted) 60%, transparent) 50%, transparent 0) 0 0 / 8px 2px repeat-x; }
+.cn-arrow::after { content: ""; position: absolute; right: -2px; top: -5px; border: 6px solid transparent; border-left-color: color-mix(in srgb, var(--cn-muted) 80%, transparent); }
+.cn-code { position: relative; padding: 16px 18px; border: 1px solid var(--cn-line); border-radius: 16px; background: var(--cn-card); }
+.cn-claim--false .cn-code { border-color: color-mix(in srgb, var(--cn-bad) 35%, var(--cn-line)); }
+.cn-claim--fixing .cn-code { border-color: color-mix(in srgb, var(--cn-info) 35%, var(--cn-line)); }
+.cn-code > p { margin: 10px 0 0; font-size: 15px; line-height: 1.6; color: var(--text-primary, #e6edf7); }
+.cn-stamp { display: inline-block; padding: 5px 12px; border: 2px solid currentColor; border-radius: 8px; font-size: 13px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; transform: rotate(-2deg); }
+.cn-stamp--bad { color: var(--cn-bad); } .cn-stamp--warn { color: var(--cn-warn); } .cn-stamp--ok { color: var(--cn-ok); } .cn-stamp--info { color: var(--cn-info); }
+.cn-cites { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.cn-cites li { margin: 0; }
+.cn-cites a { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid var(--cn-line); border-radius: 10px; font-size: 13.5px; font-weight: 600;
+    text-decoration: none; transition: border-color .15s, background-color .15s, transform .15s var(--cn-ease); }
+.cn-cites a:hover { border-color: var(--cn-info); background: color-mix(in srgb, var(--cn-info) 10%, transparent); transform: translateY(-1px); }
+.cn-cite-ic { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--cn-info); }
+.cn-cites small { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: var(--cn-muted); }
+.cn-same { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 0; font-size: 13px; }
+.cn-same span { color: var(--cn-muted); font-weight: 600; margin-right: 2px; }
+.cn-same em { font-style: normal; padding: 3px 10px; border-radius: 999px; background: color-mix(in srgb, var(--cn-ok) 11%, transparent); color: var(--text-primary, #e6edf7); }
+
+/* ── Questions, what it got right, the end ── */
+.cn-qs, .cn-right { margin-top: 44px; }
+.cn-qs h2, .cn-right h2 { font-size: clamp(22px, 3vw, 28px); letter-spacing: -.02em; margin: 0 0 14px; }
+.cn-qs dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.cn-q { margin: 0; padding: 16px 18px; border: 1px solid var(--cn-line); border-radius: 16px; background: var(--cn-card); }
+.cn-q dt { font-weight: 650; line-height: 1.45; color: var(--text-secondary, #a8b3c4); }
+.cn-q dd { margin: 8px 0 0; font-size: 17px; font-weight: 650; line-height: 1.45; color: var(--text-primary, #e6edf7); }
+.cn-right p { color: var(--text-secondary, #a8b3c4); }
+.cn-right ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.cn-right li { margin: 0; padding: 14px 16px; border-left: 3px solid var(--cn-info); border-radius: 12px; background: color-mix(in srgb, var(--cn-info) 6%, var(--cn-card)); }
+.cn-right li b { display: block; margin-bottom: 4px; }
+.cn-right li span { font-size: 14.5px; color: var(--text-secondary, #a8b3c4); }
+.cn-foot { margin-top: 40px; padding-top: 18px; border-top: 1px solid var(--cn-line); color: var(--text-secondary, #a8b3c4); }
+
+/* ── Motion: in as they scroll into view, the stamp lands, a false claim is struck through ── */
+.cn-anim .cn-claim, .cn-anim .cn-q, .cn-anim .cn-right li { opacity: 0; transform: translateY(16px); transition: opacity .5s var(--cn-ease), transform .5s var(--cn-ease); }
+.cn-anim .cn-claim.is-in, .cn-anim .cn-q.is-in, .cn-anim .cn-right li.is-in { opacity: 1; transform: none; }
+.cn-anim .cn-claim .cn-stamp { opacity: 0; transform: rotate(-12deg) scale(1.9); }
+.cn-anim .cn-claim.is-in .cn-stamp { animation: cnStamp .42s .28s cubic-bezier(.3, 1.6, .5, 1) forwards; }
+.cn-anim .cn-claim--false .cn-said blockquote { text-decoration: none; background: linear-gradient(color-mix(in srgb, var(--cn-bad) 70%, transparent), color-mix(in srgb, var(--cn-bad) 70%, transparent)) 0 58% / 0 2px no-repeat; transition: background-size .7s .5s var(--cn-ease); }
+.cn-anim .cn-claim--false.is-in .cn-said blockquote { background-size: 100% 2px; }
+.cn-anim .cn-claim.is-in .cn-arrow { animation: cnFlow 1s linear infinite; }
+@keyframes cnStamp { 0% { opacity: 0; transform: rotate(-12deg) scale(1.9); } 70% { opacity: 1; transform: rotate(-1deg) scale(.94); } 100% { opacity: 1; transform: rotate(-2deg) scale(1); } }
+@keyframes cnFlow { to { background-position: 8px 0; } }
+@keyframes cnBlink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+html[data-ov-motion="calm"] .cn-anim .cn-claim.is-in .cn-arrow, html[data-ov-motion="calm"] .cn-anim .cn-sup { animation: none; }
+
+/* ── A phone ── */
+@media (max-width: 760px) {
+    .cn-score { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cn-claim { grid-template-columns: minmax(0, 1fr); }
+    .cn-arrow { justify-self: center; width: 2px; height: 22px; margin: 4px 0; align-self: center; background: linear-gradient(180deg, color-mix(in srgb, var(--cn-muted) 60%, transparent) 50%, transparent 0) 0 0 / 2px 8px repeat-y; }
+    .cn-arrow::after { right: auto; left: -5px; top: auto; bottom: -8px; border-left-color: transparent; border-top-color: color-mix(in srgb, var(--cn-muted) 80%, transparent); }
+    .cn-anim .cn-claim.is-in .cn-arrow { animation-name: cnFlowY; }
+    .cn-qs dl, .cn-right ul { grid-template-columns: minmax(0, 1fr); }
+}
+@keyframes cnFlowY { to { background-position: 0 8px; } }
+.cn-cites li { display: inline-flex; align-items: stretch; }
+.cn-cites li > a:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.cn-forge { display: inline-flex; align-items: center; min-height: 36px; padding: 0 10px; margin-left: -1px; border: 1px solid var(--cn-line); border-radius: 0 10px 10px 0; font-size: 12px; font-weight: 600; color: var(--cn-muted); text-decoration: none; }
+.cn-forge:hover { color: var(--text-primary, #e6edf7); border-color: var(--cn-info); }
