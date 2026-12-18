@@ -133,12 +133,14 @@ const WITH_FAQ = [
                 assert.strictEqual(scripts.length, 1, `${article.path}: expected one JSON-LD script`);
                 const ld = scripts.flatMap((x) => (Array.isArray(x['@graph']) ? x['@graph'] : [x]));
                 assert.ok(ld.some((n) => n['@type'] === 'Article' && n.headline && n.headline.startsWith(entry.question.slice(0, 40))), `${article.path}: no Article JSON-LD`);
-                // One question, one answer: the page's own heading and the manifest's answer, never a second pair.
-                const faq = ld.filter((n) => n['@type'] === 'FAQPage');
-                assert.strictEqual(faq.length, 1, `${article.path}: expected one FAQPage`);
-                assert.strictEqual(faq[0].mainEntity.length, 1, `${article.path}: one question per page`);
-                assert.strictEqual(faq[0].mainEntity[0].name, entry.question, `${article.path}: the FAQPage question is not the page's`);
-                assert.strictEqual(faq[0].mainEntity[0].acceptedAnswer.text, entry.answer, `${article.path}: the FAQPage answer is not the page's`);
+                // One question, one answer: the page's own heading and the manifest's answer, never a second pair. A single
+                // question page is a QAPage, not a one-item FAQPage (the home keeps FAQPage).
+                const qa = ld.filter((n) => n['@type'] === 'QAPage');
+                assert.strictEqual(qa.length, 1, `${article.path}: expected one QAPage`);
+                assert.strictEqual(qa[0].mainEntity['@type'], 'Question');
+                assert.strictEqual(qa[0].mainEntity.name, entry.question, `${article.path}: the QAPage question is not the page's`);
+                assert.strictEqual(qa[0].mainEntity.acceptedAnswer.text, entry.answer, `${article.path}: the QAPage answer is not the page's`);
+                assert.ok(!ld.some((n) => n['@type'] === 'FAQPage'), `${article.path}: a question page is a QAPage, not a FAQPage`);
                 articles++;
             }
             const page = await t.get(`/sites/${domain}`);
@@ -147,10 +149,10 @@ const WITH_FAQ = [
             }
         }
         assert.ok(articles >= 20, `only ${articles} question pages`);
-        // A page that answers nothing carries no FAQPage.
+        // A page that answers nothing carries no QAPage or FAQPage.
         const missing = await t.get('/a/openvibe.blog/this-question-does-not-exist');
         assert.strictEqual(missing.status, 404);
-        assert.ok(!missing.text.includes('"@type":"FAQPage"'), 'a page without an answer has no FAQPage');
+        assert.ok(!missing.text.includes('"@type":"QAPage"') && !missing.text.includes('"@type":"FAQPage"'), 'a page without an answer has no question JSON-LD');
     });
 
     await check('a service manifest\'s own site faq is used, not only a product manifest\'s', () => {
