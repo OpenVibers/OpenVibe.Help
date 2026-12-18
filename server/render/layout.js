@@ -82,6 +82,11 @@ function renderPage(o) {
         ? html`<nav class="crumbs" aria-label="Breadcrumbs">${o.crumbs.map((c, i) => html`${i ? ' / ' : ''}${c.href ? html`<a href="${c.href}">${c.label}</a>` : c.label}`)}</nav>`
         : '';
     const scripts = (o.scripts || []).map((rel) => html`<script src="${asset(rel)}" defer></script>`);
+    // Public pages count in OpenVibe.Media's view store through openvibe-shared/ov-views: page opens and visible cards.
+    const view = o.view && typeof o.view === 'object'
+        ? { service: 'help', kind: String(o.view.kind || ''), id: String(o.view.id || ''), site: 'help' }
+        : null;
+    const viewJson = view ? JSON.stringify(view).replace(/</g, '\\u003c') : '';
     return shell.page({
         name: SITE_NAME,
         lang: 'en',
@@ -107,6 +112,7 @@ ${(o.css || []).map((rel) => `<link rel="stylesheet" href="${asset(rel)}">`).joi
 ${[...new Set(['showcase.css', ...(o.styles || [])])].map((name) => `<link rel="stylesheet" href="${esc(ovServe.url(name))}">`).join('\n')}
 ${(o.inlineStyles || []).map((css) => `<style>${css}</style>`).join('\n')}
 ${render(scripts)}
+${view ? `<script src="${ovServe.url('ov-views.js')}" defer></script>` : ''}
 <meta name="ov-boost" content="help@${esc(RELEASE)}">
 <script src="${ovServe.url('boost.js')}" data-main="#main" defer></script>`,
         body: `<a class="skip" href="#main">Skip to content</a>
@@ -121,6 +127,7 @@ ${o.path === '/' ? foldBlock({ id: 'shipped', head: `<h2 id="h-shipped">Recently
 window.__OV_PAGE = ${JSON.stringify({ navbar: nav, footer }).replace(/</g, '\\u003c')};
 document.addEventListener('DOMContentLoaded', function () {
   try { if (window.OpenVibeFooter) OpenVibeFooter.init(window.__OV_PAGE.footer); } catch (e) { /* the Frame is optional */ }
+${view ? `  try { if (window.OpenVibeViews) window.OpenVibeViews.open(${viewJson}); } catch (e) { /* views are optional */ }` : ''}
 });
 </script>`,
     });

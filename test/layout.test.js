@@ -75,6 +75,28 @@ const BOOST = /<script src="\/shared\/boost\.js\?v=[0-9a-f]{12}" data-main="#mai
         assert.ok(!r.text.includes('/home/') && !r.text.includes('/mnt/'), 'no local filesystem path on the page');
     });
 
+    await check('public help pages open views and visible cards carry view refs', async () => {
+        const home = await t.get('/');
+        assert.match(home.text, /<script src="\/shared\/ov-views\.js\?v=[0-9a-f]{12}" defer><\/script>/);
+        assert.ok(home.text.includes('OpenVibeViews.open({"service":"help","kind":"page","id":"home","site":"help"})'));
+        assert.ok(home.text.includes('data-ov-view="help:site:openvibe.live" data-ov-view-site="help"'));
+        const sites = await t.get('/sites');
+        assert.ok(sites.text.includes('OpenVibeViews.open({"service":"help","kind":"page","id":"sites","site":"help"})'));
+        const site = await t.get('/sites/openvibe.live');
+        assert.ok(site.text.includes('OpenVibeViews.open({"service":"help","kind":"site","id":"openvibe.live","site":"help"})'));
+        const article = t.ctx.catalog.articles[0];
+        assert.ok(article, 'the catalog has questions');
+        const question = await t.get(article.path);
+        assert.ok(question.text.includes(`OpenVibeViews.open(${JSON.stringify({ service: 'help', kind: 'question', id: article.path, site: 'help' })})`));
+        const questionSite = await t.get(`/sites/${article.site}`);
+        assert.ok(questionSite.text.includes(`data-ov-view="help:question:${article.path}" data-ov-view-site="help"`));
+        const search = await t.get('/search?q=live');
+        assert.ok(search.text.includes('OpenVibeViews.open({"service":"help","kind":"page","id":"search","site":"help"})'));
+        // Signed-in private pages (tickets) are not counted as public views.
+        const privatePage = await t.get('/tickets', { as: user });
+        assert.ok(!privatePage.text.includes('ov-views.js'), 'tickets stay out of the view store');
+    });
+
     await t.close();
     done();
 })().catch((e) => { console.error(e); process.exit(1); });
