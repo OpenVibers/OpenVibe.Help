@@ -16,6 +16,19 @@ const { publicPages, indexNowUrls } = require('../server/http/discovery');
         } finally { await t.close(); }
     });
 
+    await check('malformed key: Help still boots, IndexNow is disabled, and the log omits the key', async () => {
+        const bad = 'not a real key!';
+        const t = await boot({ env: { INDEXNOW_KEY: bad } });
+        try {
+            assert.strictEqual(t.ctx.indexnow.enabled, false);
+            assert.strictEqual((await t.get('/api/health')).status, 200, 'the app booted and serves');
+            assert.ok(/IndexNow disabled: INDEXNOW_KEY is malformed/.test(t.logs()), 'the reason is logged');
+            assert.ok(!t.logs().includes(bad), 'the malformed key value is never logged');
+            const r = await t.get(`/${encodeURIComponent(bad)}.txt`);
+            assert.notStrictEqual(r.status, 200, 'no malformed key file is served');
+        } finally { await t.close(); }
+    });
+
     await check('configured key is served and pings carry the IndexNow protocol body', async () => {
         const sent = [];
         const fetchImpl = async (url, opts) => {

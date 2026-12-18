@@ -122,14 +122,21 @@ async function createApp(opts = {}) {
     app.use(cookieParser());
 
     // IndexNow (plan-seo-agents-1216, 12-17): a configured key answers at /<key>.txt and lets the boot ping tell search
-    // engines the public pages changed. With no key the client is disabled and nothing is served or sent.
-    ctx.indexnow = require('openvibe-shared/indexnow').createIndexNow({
+    // engines the public pages changed. With no key the client is disabled and nothing is served or sent. A malformed
+    // key must never stop Help from booting: disable IndexNow, log the reason without the key's value.
+    const indexNowOpts = {
         host: config.baseUrl,
-        key: opts.indexNowKey != null ? String(opts.indexNowKey) : config.indexnow.key,
         ...(opts.indexNowFetch ? { fetch: opts.indexNowFetch } : {}),
         ...(opts.indexNowForce ? { force: true } : {}),
         log: (message) => log.warn(message),
-    });
+    };
+    const indexNowKey = opts.indexNowKey != null ? String(opts.indexNowKey).trim() : config.indexnow.key;
+    try {
+        ctx.indexnow = require('openvibe-shared/indexnow').createIndexNow({ ...indexNowOpts, key: indexNowKey });
+    } catch (err) {
+        log.warn(`[OpenVibe.Help] IndexNow disabled: INDEXNOW_KEY is malformed (${err && err.message ? err.message : 'invalid key'})`);
+        ctx.indexnow = require('openvibe-shared/indexnow').createIndexNow({ ...indexNowOpts, key: '' });
+    }
     if (ctx.indexnow.enabled) app.use(ctx.indexnow.keyFile);
 
     // ── Machine endpoints ───────────────────────────────────
