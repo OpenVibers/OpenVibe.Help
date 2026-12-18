@@ -630,13 +630,13 @@ ${out.next ? html`<p><a href="/staff?state=${encodeURIComponent(state)}${site ? 
     r.get(answers.PATH, (req, res) => page(req, res, {
         index: true, cache: PUBLIC_CACHE,
         title: 'Citation needed: a report about OpenVibe, checked against the code',
-        description: 'Every claim from a report about OpenVibe that cited no code, answered next to the lines that settle it.',
+        description: 'Answers to questions about OpenVibe, with pinned source links and the limits of what was verified.',
         css: ['css/answers.css'], scripts: ['answers.js'],
         body: answers.body(),
     }));
     r.get(/^\/[a-z0-9][a-z0-9-]{0,79}$/, async (req, res, next) => {
         const a = await alias.read().catch(() => '');
-        if (a && req.path === `/${a}`) return res.redirect(302, answers.PATH);
+        if (a && req.path === `/${a}`) return res.set('Cache-Control', 'no-store').redirect(302, answers.PATH);
         return next();
     });
 

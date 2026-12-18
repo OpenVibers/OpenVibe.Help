@@ -48,7 +48,7 @@ function signJwt(claims, privateKey) {
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const RANK = { viewer: 1, developer: 2, admin: 3, owner: 4 };
 
-async function startNetwork({ sandboxAudiences = ['openvibe.events', 'openvibe.media'] } = {}) {
+async function startNetwork({ sandboxAudiences = ['openvibe.events', 'openvibe.media'], publicSettings = {} } = {}) {
     const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
     const publicPem = publicKey.export({ type: 'spki', format: 'pem' });
     const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });
@@ -250,6 +250,7 @@ async function startNetwork({ sandboxAudiences = ['openvibe.events', 'openvibe.m
         const url = new URL(req.url, 'http://x');
         st.requests.push({ method: req.method, path: url.pathname, query: url.search, headers: req.headers });
         if (st.down) return problem(json, 503, 'network.down', 'Network is restarting');
+        if (url.pathname === '/api/v1/settings/public') return json(200, { settings: publicSettings });
         if (url.pathname === '/api/.well-known/jwks') return json(200, { public_key: publicPem, algorithm: 'RS256' });
         if (url.pathname === '/.well-known/openvibe') return json(200, { name: 'OpenVibe', issuer, contracts: { version: require('openvibe-contracts/package.json').version }, services: [] });
         if (url.pathname === '/api/v1/registry/services') {
