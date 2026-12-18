@@ -60,6 +60,12 @@ function publicPages(catalog) {
     return [...static_, ...sites, ...articles];
 }
 
+/** The absolute URLs IndexNow is told about: every public page in the sitemap/llms list on this site's host. */
+function indexNowUrls(config, catalog) {
+    const site = String(config.baseUrl).replace(/\/+$/, '');
+    return publicPages(catalog).map((p) => `${site}${p.path}`);
+}
+
 function createDiscoveryRoutes(ctx) {
     const { config, catalog } = ctx;
     const r = asyncRouter();
@@ -188,4 +194,4 @@ curl -fsS -H "Accept: text/markdown" "${abs('/docs')}" | head -20
     return r;
 }
 
-module.exports = { createDiscoveryRoutes, homeJsonLd, publicPages, DESCRIPTION, SITE_NAME };
+module.exports = { createDiscoveryRoutes, homeJsonLd, publicPages, indexNowUrls, DESCRIPTION, SITE_NAME };

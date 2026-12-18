@@ -25,6 +25,9 @@ function load(env = process.env) {
         isProduction,
         baseUrl,
         trustProxy: env.TRUST_PROXY != null ? Number(env.TRUST_PROXY) : 2,
+        // IndexNow (openvibe-shared/indexnow): the key file is served at /<key>.txt and public pages are pinged to
+        // search engines on boot when a key is configured (plan-seo-agents-1216: IndexNow on publish, 12-17).
+        indexnow: { key: String(env.INDEXNOW_KEY || '').trim() },
         // Per-caller limits (server/http/caller-limits.js): the requests one caller (an app, a person, else an
         // address) may make per minute and per hour. The product's own routes add tighter budgets there.
         limits: {
