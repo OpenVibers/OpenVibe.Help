@@ -297,19 +297,8 @@ ${textBlock(a.answer)}
             crumbs: [{ label: 'Home', href: '/' }, { label: 'Sites', href: '/sites' }, { label: article.siteName, href: `/sites/${article.site}` }, { label: truncate(article.question, 60) }],
             jsonLd: oneGraph([
                 seo.jsonLd.article({ headline: article.question, url: `${base()}${article.path}`, description: truncate(article.answer, 160) }),
-                // One question, one answer, both verbatim from the manifest: the page's own <h1> and its body. A single
-                // question page is a QAPage (plan-seo-agents-1216), not a one-item FAQPage; the home keeps FAQPage.
-                {
-                    '@context': 'https://schema.org',
-                    '@type': 'QAPage',
-                    mainEntity: {
-                        '@type': 'Question',
-                        name: article.question,
-                        text: article.question,
-                        answerCount: 1,
-                        acceptedAnswer: { '@type': 'Answer', text: article.answer },
-                    },
-                },
+                // The answer is the site's own editorial manifest text, so it is not eligible for QAPage (nor a one-item
+                // FAQPage); keep Article and breadcrumbs. The home keeps FAQPage.
                 seo.jsonLd.breadcrumbs([{ name: 'OpenVibe.Help', url: `${base()}/` }, { name: article.siteName, url: `${base()}/sites/${article.site}` }, { name: article.question, url: `${base()}${article.path}` }]),
             ]),
             body: html`<article class="answer">

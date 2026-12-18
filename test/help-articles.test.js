@@ -133,14 +133,10 @@ const WITH_FAQ = [
                 assert.strictEqual(scripts.length, 1, `${article.path}: expected one JSON-LD script`);
                 const ld = scripts.flatMap((x) => (Array.isArray(x['@graph']) ? x['@graph'] : [x]));
                 assert.ok(ld.some((n) => n['@type'] === 'Article' && n.headline && n.headline.startsWith(entry.question.slice(0, 40))), `${article.path}: no Article JSON-LD`);
-                // One question, one answer: the page's own heading and the manifest's answer, never a second pair. A single
-                // question page is a QAPage, not a one-item FAQPage (the home keeps FAQPage).
-                const qa = ld.filter((n) => n['@type'] === 'QAPage');
-                assert.strictEqual(qa.length, 1, `${article.path}: expected one QAPage`);
-                assert.strictEqual(qa[0].mainEntity['@type'], 'Question');
-                assert.strictEqual(qa[0].mainEntity.name, entry.question, `${article.path}: the QAPage question is not the page's`);
-                assert.strictEqual(qa[0].mainEntity.acceptedAnswer.text, entry.answer, `${article.path}: the QAPage answer is not the page's`);
-                assert.ok(!ld.some((n) => n['@type'] === 'FAQPage'), `${article.path}: a question page is a QAPage, not a FAQPage`);
+                // Manifest answers are editorial-only, so they are not eligible for QAPage; keep Article and breadcrumbs.
+                assert.ok(ld.some((n) => n['@type'] === 'BreadcrumbList'), `${article.path}: no breadcrumbs JSON-LD`);
+                assert.ok(!ld.some((n) => n['@type'] === 'QAPage'), `${article.path}: manifest answers must omit QAPage`);
+                assert.ok(!ld.some((n) => n['@type'] === 'FAQPage'), `${article.path}: not a one-item FAQPage`);
                 articles++;
             }
             const page = await t.get(`/sites/${domain}`);
