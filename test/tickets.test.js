@@ -29,6 +29,24 @@ const SUBJECT = 'Nothing happens when I press Go Live';
     const ticket = { subject: SUBJECT, message: 'I press Go Live on OpenVibe.Live and nothing happens.', site: 'openvibe.live', page_url: 'https://openvibe.live/broadcast' };
     let id = null;
 
+    await check('the chat-removal topic prefills an archive removal request and explains the review', async () => {
+        const page = await t.get('/tickets/new?topic=chat-removal', { as: kim });
+        assert.strictEqual(page.status, 200, page.text);
+        assert.ok(page.text.includes('Remove a message from the public chat archive'), 'prefilled subject');
+        assert.ok(page.text.includes('Message link or quote:'), 'prefilled message asks for the message');
+        assert.ok(page.text.includes('Every request is reviewed by a person'), 'explains staff review');
+        assert.ok(page.text.includes('Private chat, DMs and messages already removed never appear in the archive'), 'states what is never archived');
+        const anon = await t.get('/tickets/new?topic=chat-removal');
+        assert.strictEqual(anon.status, 401);
+        assert.match(anon.text, /topic(=|%3D)chat-removal/, 'sign-in keeps the topic');
+        const alias = await t.get('/help/new?topic=chat-removal&site=openvibe.chat');
+        assert.strictEqual(alias.status, 302);
+        assert.match(alias.headers.get('location'), /^\/tickets\/new\?.*topic=chat-removal/);
+        assert.match(alias.headers.get('location'), /site=openvibe\.chat/);
+        const bad = await t.get('/tickets/new?topic=something-else', { as: kim });
+        assert.ok(!bad.text.includes('Message link or quote:'), 'unknown topic does not prefill');
+    });
+
     await check('a signed-in person opens a ticket; its description is the first message of one conversation', async () => {
         const r = await create(ticket);
         assert.strictEqual(r.status, 201, r.text);

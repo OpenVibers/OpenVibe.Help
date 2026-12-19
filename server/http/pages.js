@@ -454,15 +454,30 @@ ${problem ? notice(problem, 'warn') : ''}
     // "Report a problem" in every site's footer (openvibe-shared footer.js) opens /tickets/new?site=<domain>&page=<url>:
     // the form starts with that site and page. A site Help does not know, or a page that is not an http(s) address of
     // at most 500 characters, is left blank; the page is stored as text and never fetched, as when typed.
+    const CHAT_REMOVAL = {
+        subject: 'Remove a message from the public chat archive',
+        message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
+    };
     const prefillOf = (q) => {
         const site = String(q.site || '').toLowerCase().replace(/^www\./, '');
         const pageUrl = typeof q.page === 'string' && q.page.length <= tickets.LIMITS.pageUrl ? tickets.pageLink(q.page) : null;
-        return { site: catalog.byId.has(site) ? site : '', pageUrl: pageUrl || '' };
+        const topic = String(q.topic || '').toLowerCase() === 'chat-removal' ? 'chat-removal' : '';
+        return { site: catalog.byId.has(site) ? site : '', pageUrl: pageUrl || '', topic };
     };
+    const ticketQuery = (pre) => {
+        const q = { ...(pre.site ? { site: pre.site } : {}), ...(pre.pageUrl ? { page: pre.pageUrl } : {}), ...(pre.topic ? { topic: pre.topic } : {}) };
+        return Object.keys(q).length ? `?${new URLSearchParams(q)}` : '';
+    };
+    r.get('/help/new', (req, res) => {
+        const q = new URLSearchParams();
+        for (const k of ['site', 'page', 'topic']) if (typeof req.query[k] === 'string' && req.query[k]) q.set(k, req.query[k]);
+        return res.redirect(302, `/tickets/new${q.toString() ? `?${q}` : ''}`);
+    });
     r.get('/tickets/new', async (req, res) => {
         const pre = prefillOf(req.query);
+        if (pre.topic === 'chat-removal') { pre.subject = CHAT_REMOVAL.subject; pre.message = CHAT_REMOVAL.message; }
         const replies = await measuredReplies();
-        const back = `/tickets/new${pre.site || pre.pageUrl ? `?${new URLSearchParams({ ...(pre.site ? { site: pre.site } : {}), ...(pre.pageUrl ? { page: pre.pageUrl } : {}) })}` : ''}`;
+        const back = `/tickets/new${ticketQuery(pre)}`;
         if (!signedIn(req)) return page(req, res, {
             title: 'Open a ticket', crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: 'New' }],
             // The action first on a phone (12-09, UI note #121: the reply-time callouts pushed Sign in under the bottom bar).
@@ -474,7 +489,7 @@ ${problem ? notice(problem, 'warn') : ''}
             crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: 'New' }],
             // The form on the first screen; how fast replies come follows it (UI note #121).
             body: html`<h1>Open a ticket</h1>
-<p class="sc-lede">One conversation with the people who run OpenVibe. You will see it under <a href="/tickets">your tickets</a> and can reply there.</p>
+${pre.topic === 'chat-removal' ? html`<p class="sc-lede">Ask OpenVibe staff to remove a message from the public chat archive. Give us the message link or quote and why it should come down; for a relayed name, tell us how you can prove it is yours. Every request is reviewed by a person. Private chat, DMs and messages already removed never appear in the archive.</p>` : html`<p class="sc-lede">One conversation with the people who run OpenVibe. You will see it under <a href="/tickets">your tickets</a> and can reply there.</p>`}
 ${ticketForm({ values: pre })}
 ${ticketPromise(replies)}`,
         });
