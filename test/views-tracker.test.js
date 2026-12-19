@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function makeEnv() {
+function makeEnv(blockStorage = false) {
     let now = 1_700_000_000_000;
     let nextTimer = 1;
     const timers = new Map();
@@ -33,7 +33,7 @@ function makeEnv() {
         document,
         location: { hostname: 'openvibe.help' },
         navigator: {},
-        sessionStorage: { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)) },
+        sessionStorage: blockStorage ? { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } } : { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)) },
         crypto: { getRandomValues: (buf) => { for (let i = 0; i < buf.length; i++) buf[i] = (i + 7) % 64; return buf; } },
         setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { due: now + Math.max(0, Number(ms) || 0), fn }); return id; },
         clearTimeout: (id) => { timers.delete(id); },
@@ -164,5 +164,18 @@ function makeEnv() {
         assert.deepStrictEqual(h.pageEvents('home'), [0, 1, 0, 1], 'the restored visit ends with its own elapsed time');
     }
 
-    console.log('Help views tracker: one disposable tracker per main, floored elapsed seconds, ov:boost, aborted/prefetch and persisted-pageshow cases passed');
+    // Storage blocked: the initial open and the 5 s/pagehide dwell updates keep one per-page session id.
+    {
+        const h = makeEnv(true);
+        assert.deepStrictEqual(h.pageEvents('home'), [0]);
+        h.tick(5000);
+        h.pagehide();
+        const sessions = new Set(h.state().events.map((e) => e.session));
+        assert.strictEqual(sessions.size, 1, 'no storage still means one session id for this page');
+        const [session] = [...sessions];
+        assert.ok(session && session.length >= 16, 'a fallback id is still generated');
+        assert.ok(session !== 'undefined' && !session.includes('NaN'));
+    }
+
+    console.log('Help views tracker: one disposable tracker per main, floored elapsed seconds, ov:boost, blocked-storage session, aborted/prefetch and persisted-pageshow cases passed');
 })().catch((err) => { console.error(err); process.exit(1); });
