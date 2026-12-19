@@ -26,6 +26,7 @@ const NETWORK_URL = 'https://openvibe.network';
 const SITE_NAME = 'OpenVibe.Help';
 const TAGLINE = 'Answers, support and a way to reach people.';
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
+const VIEW_CLIENT = fs.readFileSync(path.join(__dirname, 'views-client.js'), 'utf8');
 // The product's own places: the main ones carry an icon (phones get them as the bottom tab bar), the rest fold into
 // the navbar's More (Shared 4.22). Search is the navbar's magnifier and What shipped is the footer's.
 const NAV = [
@@ -112,8 +113,6 @@ ${(o.css || []).map((rel) => `<link rel="stylesheet" href="${asset(rel)}">`).joi
 ${[...new Set(['showcase.css', ...(o.styles || [])])].map((name) => `<link rel="stylesheet" href="${esc(ovServe.url(name))}">`).join('\n')}
 ${(o.inlineStyles || []).map((css) => `<style>${css}</style>`).join('\n')}
 ${render(scripts)}
-<script src="${asset('js/views.js')}" defer></script>
-${view ? `<script src="${ovServe.url('ov-views.js')}" defer></script>` : ''}
 <meta name="ov-boost" content="help@${esc(RELEASE)}">
 <script src="${ovServe.url('boost.js')}" data-main="#main" defer></script>`,
         body: `<a class="skip" href="#main">Skip to content</a>
@@ -125,6 +124,7 @@ ${render(o.body)}
 ${o.path === '/' ? foldBlock({ id: 'shipped', head: `<h2 id="h-shipped">Recently shipped on ${SITE_NAME}</h2>`, html: frame.shipped({ service: 'help', title: `Recently shipped on ${SITE_NAME}` }) }) : ''}
 </main>
 <script>
+${VIEW_CLIENT}
 window.__OV_PAGE = ${JSON.stringify({ navbar: nav, footer }).replace(/</g, '\\u003c')};
 document.addEventListener('DOMContentLoaded', function () {
   try { if (window.OpenVibeFooter) OpenVibeFooter.init(window.__OV_PAGE.footer); } catch (e) { /* the Frame is optional */ }

@@ -82,11 +82,12 @@ const BOOST = /<script src="\/shared\/boost\.js\?v=[0-9a-f]{12}" data-main="#mai
             return JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
         };
         const home = await t.get('/');
-        assert.match(home.text, /<script src="\/js\/views\.js\?v=[0-9a-f]{10}" defer><\/script>/);
-        assert.match(home.text, /<script src="\/shared\/ov-views\.js\?v=[0-9a-f]{12}" defer><\/script>/);
+        assert.ok(home.text.includes("addEventListener('ov:boost:load'"), 'the disposable tracker is inline on the page');
+        assert.ok(!/<script src="\/js\/views\.js/.test(home.text), 'no extra tracker request is added to the page');
+        assert.ok(!/<script src="\/shared\/ov-views\.js/.test(home.text), 'navbar loads ov-views only where card refs need it');
         assert.deepStrictEqual(mainRef(home.text), { service: 'help', kind: 'page', id: 'home', site: 'help' });
         assert.ok(!home.text.includes('OpenVibeViews.open('), 'page opens use the disposable tracker, not the shared pagehide timer');
-        assert.ok(home.text.includes('data-ov-view="help:site:openvibe.live" data-ov-view-site="help"'));
+        assert.ok(home.text.includes('data-ov-view="help:site:openvibe.live"'));
         const sites = await t.get('/sites');
         assert.deepStrictEqual(mainRef(sites.text), { service: 'help', kind: 'page', id: 'sites', site: 'help' });
         const site = await t.get('/sites/openvibe.live');
@@ -96,13 +97,13 @@ const BOOST = /<script src="\/shared\/boost\.js\?v=[0-9a-f]{12}" data-main="#mai
         const question = await t.get(article.path);
         assert.deepStrictEqual(mainRef(question.text), { service: 'help', kind: 'question', id: article.path, site: 'help' });
         const questionSite = await t.get(`/sites/${article.site}`);
-        assert.ok(questionSite.text.includes(`data-ov-view="help:question:${article.path}" data-ov-view-site="help"`));
+        assert.ok(questionSite.text.includes(`data-ov-view="help:question:${article.path}"`));
         const search = await t.get('/search?q=live');
         assert.deepStrictEqual(mainRef(search.text), { service: 'help', kind: 'page', id: 'search', site: 'help' });
         // Signed-in private pages (tickets) are not counted as public views.
         const privatePage = await t.get('/tickets', { as: user });
         assert.strictEqual(mainRef(privatePage.text), null, 'tickets carry no view ref');
-        assert.ok(!privatePage.text.includes('ov-views.js'), 'tickets stay out of the view store');
+        assert.ok(!privatePage.text.includes('data-ov-view'), 'tickets stay out of the view store');
     });
 
     await t.close();

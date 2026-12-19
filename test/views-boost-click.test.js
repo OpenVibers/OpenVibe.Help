@@ -13,7 +13,7 @@ const { parseHTML, DOMParser } = require('linkedom');
 
 const SITE = 'https://openvibe.help';
 const BOOST = fs.readFileSync(path.join(__dirname, '..', 'node_modules', 'openvibe-shared', 'boost.js'), 'utf8');
-const VIEWS = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'views.js'), 'utf8');
+const VIEWS = fs.readFileSync(path.join(__dirname, '..', 'server', 'render', 'views-client.js'), 'utf8');
 
 function page(ref, body = '') {
     const attr = ref ? ` data-view-ref='${JSON.stringify(ref).replace(/'/g, '&#39;')}'` : '';

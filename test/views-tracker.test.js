@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Help page-open tracker (public/js/views.js): one disposable tracker per displayed <main>. Boost swaps <main>
+ * Help page-open tracker (server/render/views-client.js): one disposable tracker per displayed <main>. Boost swaps <main>
  * without a page load, so Home -> Sites -> Question -> Back must end each previous visit with its real elapsed
  * seconds and start the new one; a short visit must never leave a timer that reports 5 s; aborted/prefetched
  * navigation must not end the active visit; switching to an untracked <main> ends the old visit and starts none.
@@ -68,7 +68,7 @@ function makeEnv() {
     function state() { return { now, timers, events, main, document, window, attrs }; }
     const context = { window, document, Date: { now: () => now }, Math, JSON, Uint8Array, setTimeout: window.setTimeout, clearTimeout: window.clearTimeout };
     context.globalThis = context;
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'views.js'), 'utf8'), context, { filename: 'views.js' });
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'server', 'render', 'views-client.js'), 'utf8'), context, { filename: 'views.js' });
     return {
         state, tick, ref, setRef,
         load(value) { setRef(value); dispatch(docListeners, 'ov:boost:load'); },

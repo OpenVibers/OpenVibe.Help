@@ -176,14 +176,14 @@ ${searchForm()}</section>
 <section class="sc-sec" id="sites" aria-labelledby="h-sites"><h2 id="h-sites">Browse by site</h2>
 <p class="sc-lede">Live sites first; each name opens that site's page, with its own words and its own questions.</p>
 <p class="small muted">${NO_PROMOTED}</p>
-<ul class="site-cards">${catalog.sites.map((x) => html`<li data-ov-view="help:site:${x.id}" data-ov-view-site="help"><a class="site-card${x.live ? '' : ' coming'}" href="/sites/${x.id}"><span class="site-card-top"><b>${x.shortName}</b><span class="site-state">${x.live ? 'live' : 'coming'}</span></span><span class="site-card-line">${x.oneLine}</span>${answersBySite.get(x.domain) ? html`<span class="site-card-count">${String(answersBySite.get(x.domain))} ${answersBySite.get(x.domain) === 1 ? 'answer' : 'answers'}</span>` : ''}</a></li>`)}</ul>
+<ul class="site-cards">${catalog.sites.map((x) => html`<li data-ov-view="help:site:${x.id}"><a class="site-card${x.live ? '' : ' coming'}" href="/sites/${x.id}"><span class="site-card-top"><b>${x.shortName}</b><span class="site-state">${x.live ? 'live' : 'coming'}</span></span><span class="site-card-line">${x.oneLine}</span>${answersBySite.get(x.domain) ? html`<span class="site-card-count">${String(answersBySite.get(x.domain))} ${answersBySite.get(x.domain) === 1 ? 'answer' : 'answers'}</span>` : ''}</a></li>`)}</ul>
 <p class="small"><a href="/sites">All ${catalog.sites.length} sites, with what each one is</a></p></section>
 ${raw(foldBlock({
     id: 'popular',
     head: '<h2 id="h-popular">Popular questions</h2>',
     html: render(html`<section class="sc-sec" aria-labelledby="h-popular"><h2>Popular questions</h2>
 <p class="sc-lede">One question from each site in turn, answered the way the site answers it in its own manifest.</p>
-<div class="q-faq">${catalog.popular.map((a) => html`<details><summary data-ov-view="help:question:${a.path}" data-ov-view-site="help"><span>${a.question}</span><span class="q-site">${String(a.siteName).replace(/^OpenVibe\./, '')}</span></summary><p>${a.answer}</p><p class="small"><a href="${a.path}">The answer's own page</a> · <a href="/sites/${a.site}">Every ${String(a.siteName).replace(/^OpenVibe\./, '')} question</a></p></details>`)}</div>
+<div class="q-faq">${catalog.popular.map((a) => html`<details><summary data-ov-view="help:question:${a.path}"><span>${a.question}</span><span class="q-site">${String(a.siteName).replace(/^OpenVibe\./, '')}</span></summary><p>${a.answer}</p><p class="small"><a href="${a.path}">The answer's own page</a> · <a href="/sites/${a.site}">Every ${String(a.siteName).replace(/^OpenVibe\./, '')} question</a></p></details>`)}</div>
 <p class="small"><a href="/sites">Every question, site by site</a></p></section>`),
 }))}
 <section class="sc-sec" aria-labelledby="h-contact"><h2 id="h-contact">Contact support</h2>
@@ -203,7 +203,7 @@ ${raw(foldBlock({
             const list = catalog.sites.filter((x) => x.state === state);
             if (!list.length) return '';
             return html`<section class="sc-sec" aria-labelledby="h-${state}"><h2 id="h-${state}">${title}</h2><p class="sc-lede">${lede}</p>
-<ul class="site-list">${list.map((x) => html`<li><a href="/sites/${x.id}" data-ov-view="help:site:${x.id}" data-ov-view-site="help"><b>${x.name}</b></a> <span class="muted">${x.oneLine}</span> <span class="small"><a href="${x.url}" rel="noopener nofollow">${x.domain}</a></span></li>`)}</ul></section>`;
+<ul class="site-list">${list.map((x) => html`<li><a href="/sites/${x.id}" data-ov-view="help:site:${x.id}"><b>${x.name}</b></a> <span class="muted">${x.oneLine}</span> <span class="small"><a href="${x.url}" rel="noopener nofollow">${x.domain}</a></span></li>`)}</ul></section>`;
         };
         page(req, res, {
             index: true, cache: PUBLIC_CACHE,
@@ -274,7 +274,7 @@ ${site.pillars.length ? html`<section class="sc-sec" aria-labelledby="h-pillars"
 <section class="sc-sec" aria-labelledby="h-faq"><h2 id="h-faq">Questions</h2>
 ${articles.length
         ? html`<p class="sc-lede">${articles.length} question${articles.length === 1 ? '' : 's'} this site answers about itself. Each one has its own page, so it can be linked and found on its own.</p>
-${articles.map((a) => html`<article class="faq-item" id="${a.anchor}" data-ov-view="help:question:${a.path}" data-ov-view-site="help">
+${articles.map((a) => html`<article class="faq-item" id="${a.anchor}" data-ov-view="help:question:${a.path}">
 <h3><a href="${a.path}">${a.question}</a></h3>
 ${textBlock(a.answer)}
 <p class="small"><a href="${a.path}">Open this question on its own page</a></p></article>`)}`
@@ -339,7 +339,7 @@ ${q ? html`<section class="sc-sec" aria-labelledby="h-help"><h2 id="h-help">Help
 <p class="small muted">${NO_PROMOTED}</p>
 ${hits.length
                 ? html`<p class="sc-lede">${hits.length} article${hits.length === 1 ? '' : 's'} from the sites' own manifests, best match first.</p>
-<ol class="results">${hits.map((h) => html`<li><a href="${h.article.path}" data-ov-view="help:question:${h.article.path}" data-ov-view-site="help">${markTerms(h.article.question, q)}</a>
+<ol class="results">${hits.map((h) => html`<li><a href="${h.article.path}" data-ov-view="help:question:${h.article.path}">${markTerms(h.article.question, q)}</a>
 <p class="small muted">${markTerms(h.snippet, q)}</p>
 <p class="small"><a href="/sites/${h.article.site}">${h.article.siteName}</a></p></li>`)}</ol>`
                 : raw(kit.empty({ icon: 'search', title: 'No article matches', text: `No article matches “${q}”. Try fewer or different words. If a site did not answer your question, open a ticket.`, action: { href: '/sites', label: 'Browse the sites', icon: 'grid' } }))}
