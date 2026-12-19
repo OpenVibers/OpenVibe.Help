@@ -45,8 +45,8 @@ function makeEnv() {
         addEventListener: (type, fn) => { if (!winListeners.has(type)) winListeners.set(type, []); winListeners.get(type).push(fn); },
         removeEventListener: (type, fn) => { const a = winListeners.get(type) || []; const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); },
     };
-    function dispatch(map, type) {
-        for (const fn of [...(map.get(type) || [])]) fn({ type });
+    function dispatch(map, type, extra = {}) {
+        for (const fn of [...(map.get(type) || [])]) fn({ type, ...extra });
     }
     function tick(ms) {
         const target = now + ms;
@@ -71,9 +71,10 @@ function makeEnv() {
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'views.js'), 'utf8'), context, { filename: 'views.js' });
     return {
         state, tick, ref, setRef,
-        load(value) { setRef(value); dispatch(docListeners, 'help:boost:load'); },
-        before() { dispatch(docListeners, 'help:boost:before'); },
+        load(value) { setRef(value); dispatch(docListeners, 'ov:boost:load'); },
+        before() { dispatch(docListeners, 'ov:boost:before'); },
         pagehide() { dispatch(winListeners, 'pagehide'); },
+        pageshow(persisted = false) { dispatch(winListeners, 'pageshow', { persisted }); },
         pageEvents(id) { return events.filter((e) => e.ref.id === id).map((e) => e.seconds); },
     };
 }
@@ -85,7 +86,7 @@ function makeEnv() {
         assert.deepStrictEqual(h.pageEvents('home'), [0], 'initial main opens once');
         h.tick(1900);
         h.load(h.ref('page', 'sites'));
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 2], 'home stops at its real 1.9 s (2 s), no 5 s timer');
+        assert.deepStrictEqual(h.pageEvents('home'), [0, 1], 'home stops at its real 1.9 s (floored to 1 s), no 5 s timer');
         assert.deepStrictEqual(h.pageEvents('sites'), [0], 'sites opens once');
         h.tick(1000);
         h.load(h.ref('question', '/'));
@@ -94,7 +95,7 @@ function makeEnv() {
         h.tick(1000);
         h.load(h.ref('page', 'home'));
         assert.deepStrictEqual(h.pageEvents('/'), [0, 1], 'question stops at 1 s');
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 2, 0], 'home re-opens on Back');
+        assert.deepStrictEqual(h.pageEvents('home'), [0, 1, 0], 'home re-opens on Back');
         h.tick(1000);
         h.pagehide();
         assert.ok(!h.state().events.some((e) => e.seconds === 5), 'no tracker ever sent a 5-second open for these short visits');
@@ -135,5 +136,33 @@ function makeEnv() {
         assert.deepStrictEqual(h.pageEvents('home'), [0, 1], 'no open after pagehide');
     }
 
-    console.log('Help views tracker: one disposable tracker per main, real elapsed seconds, boost and aborted-move cases passed');
+    // Floor the elapsed time on exit on both sides of the 5 s cutoff.
+    {
+        const h = makeEnv();
+        h.tick(4999);
+        h.load(null);
+        assert.deepStrictEqual(h.pageEvents('home'), [0, 4], '4.999 visible seconds report 4, never a rounded-up 5');
+        h.load(h.ref('page', 'home'));
+        h.tick(5000);
+        assert.deepStrictEqual(h.pageEvents('home'), [0, 4, 0, 5], 'the 5 s event fires at the cutoff, not before');
+        h.pagehide();
+        assert.deepStrictEqual(h.pageEvents('home'), [0, 4, 0, 5, 5]);
+    }
+
+    // A persisted pageshow (browser Back from bfcache) re-arms the current main even after pagehide stopped it.
+    {
+        const h = makeEnv();
+        h.tick(1200);
+        h.pagehide();
+        assert.deepStrictEqual(h.pageEvents('home'), [0, 1]);
+        h.pageshow(false);
+        assert.deepStrictEqual(h.pageEvents('home'), [0, 1], 'non-persisted pageshow does not duplicate the open');
+        h.pageshow(true);
+        assert.deepStrictEqual(h.pageEvents('home'), [0, 1, 0], 'persisted pageshow starts a fresh tracker');
+        h.tick(1000);
+        h.pagehide();
+        assert.deepStrictEqual(h.pageEvents('home'), [0, 1, 0, 1], 'the restored visit ends with its own elapsed time');
+    }
+
+    console.log('Help views tracker: one disposable tracker per main, floored elapsed seconds, ov:boost, aborted/prefetch and persisted-pageshow cases passed');
 })().catch((err) => { console.error(err); process.exit(1); });

@@ -59,7 +59,7 @@
                 credentials: 'omit',
                 keepalive: true,
                 headers,
-                body: JSON.stringify({ events: [{ ref, how: 'open', seconds: Math.max(0, Math.round(seconds)), session: sessionId() }] }),
+                body: JSON.stringify({ events: [{ ref, how: 'open', seconds: Math.max(0, Math.floor(Number(seconds) || 0)), session: sessionId() }] }),
             });
             if (p && typeof p.then === 'function') p.then(() => {}, () => {});
         } catch (e) { /* views are optional */ }
@@ -132,8 +132,15 @@
 
     function end() { if (active) { active.stop(); active = null; } }
 
-    if (typeof doc.addEventListener === 'function') doc.addEventListener('help:boost:load', swap);
-    if (typeof root.addEventListener === 'function') root.addEventListener('pagehide', end);
+    function onPageshow(event) {
+        if (event && event.persisted) swap();
+    }
+
+    if (typeof doc.addEventListener === 'function') doc.addEventListener('ov:boost:load', swap);
+    if (typeof root.addEventListener === 'function') {
+        root.addEventListener('pagehide', end);
+        root.addEventListener('pageshow', onPageshow);
+    }
     if (doc.readyState === 'loading' && typeof doc.addEventListener === 'function') doc.addEventListener('DOMContentLoaded', swap, { once: true });
     else swap();
 }(typeof window !== 'undefined' ? window : globalThis));
