@@ -112,13 +112,14 @@ ${(o.css || []).map((rel) => `<link rel="stylesheet" href="${asset(rel)}">`).joi
 ${[...new Set(['showcase.css', ...(o.styles || [])])].map((name) => `<link rel="stylesheet" href="${esc(ovServe.url(name))}">`).join('\n')}
 ${(o.inlineStyles || []).map((css) => `<style>${css}</style>`).join('\n')}
 ${render(scripts)}
+<script src="${asset('js/views.js')}" defer></script>
 ${view ? `<script src="${ovServe.url('ov-views.js')}" defer></script>` : ''}
 <meta name="ov-boost" content="help@${esc(RELEASE)}">
 <script src="${ovServe.url('boost.js')}" data-main="#main" defer></script>`,
         body: `<a class="skip" href="#main">Skip to content</a>
 <div id="navbar-mount"></div>
 <noscript><div class="account-bar" role="navigation" aria-label="Account">${render(account)}</div></noscript>
-<main id="main" class="page">
+<main id="main" class="page"${view ? ` data-view-ref="${esc(viewJson)}"` : ''}>
 ${render(crumbs)}
 ${render(o.body)}
 ${o.path === '/' ? foldBlock({ id: 'shipped', head: `<h2 id="h-shipped">Recently shipped on ${SITE_NAME}</h2>`, html: frame.shipped({ service: 'help', title: `Recently shipped on ${SITE_NAME}` }) }) : ''}
@@ -127,7 +128,6 @@ ${o.path === '/' ? foldBlock({ id: 'shipped', head: `<h2 id="h-shipped">Recently
 window.__OV_PAGE = ${JSON.stringify({ navbar: nav, footer }).replace(/</g, '\\u003c')};
 document.addEventListener('DOMContentLoaded', function () {
   try { if (window.OpenVibeFooter) OpenVibeFooter.init(window.__OV_PAGE.footer); } catch (e) { /* the Frame is optional */ }
-${view ? `  try { if (window.OpenVibeViews) window.OpenVibeViews.open(${viewJson}); } catch (e) { /* views are optional */ }` : ''}
 });
 </script>`,
     });
