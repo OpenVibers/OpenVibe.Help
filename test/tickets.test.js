@@ -46,6 +46,52 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         const bad = await t.get('/tickets/new?topic=something-else', { as: kim });
         assert.ok(!bad.text.includes('Message link or quote:'), 'unknown topic does not prefill');
     });
+    await check('ticket URLs normalize case and trailing slashes, and invalid fields drop separately', async () => {
+        const page = 'https://openvibe.chat/logs/rooms/team/general/2026-12-17';
+        const upper = await t.get(`/TICKETS/NEW/?site=openvibe.chat&page=${encodeURIComponent(page)}&topic=chat-removal`, { as: kim });
+        assert.strictEqual(upper.status, 200, upper.text);
+        assert.ok(upper.text.includes(`value="${page}"`), 'uppercase/trailing ticket route keeps the valid page');
+        assert.ok(upper.text.includes('Message link or quote:'), 'uppercase/trailing ticket route keeps the valid topic');
+        const alias = await t.get(`/Help/New/?site=WWW.OpenVibe.Chat&page=${encodeURIComponent(page)}&topic=CHAT-REMOVAL`);
+        assert.strictEqual(alias.status, 302, alias.text);
+        const loc = alias.headers.get('location');
+        assert.ok(loc.startsWith('/tickets/new?'), `alias normalizes to /tickets/new (${loc})`);
+        assert.ok(loc.includes('site=openvibe.chat') && loc.includes('topic=chat-removal'), 'normalized fields kept');
+        assert.ok(decodeURIComponent(loc).includes(page), 'page kept');
+        const bad = await t.get('/tickets/new?site=not-a-site&page=' + encodeURIComponent(page) + '&topic=nope', { as: kim });
+        assert.strictEqual(bad.status, 200, bad.text);
+        assert.ok(bad.text.includes(`value="${page}"`), 'bad site and topic keep the page');
+        assert.ok(!bad.text.includes('Message link or quote:'), 'bad topic dropped');
+        const badPage = await t.get('/tickets/new?site=openvibe.chat&page=javascript%3Aalert(1)&topic=chat-removal', { as: kim });
+        assert.ok(badPage.text.includes('Message link or quote:'), 'bad page keeps site and topic');
+        assert.ok(!badPage.text.includes('javascript:alert'), 'bad page dropped');
+        const anonUpper = await t.get('/TICKETS/NEW/?site=openvibe.chat&page=' + encodeURIComponent(page) + '&topic=chat-removal');
+        assert.strictEqual(anonUpper.status, 401);
+        const m = anonUpper.text.match(/href="(\/auth\/login\?next=[^"]+)"/);
+        assert.ok(m, 'sign-in link present');
+        const next = new URL(m[1].replace(/&amp;/g, '&'), 'https://openvibe.help').searchParams.get('next');
+        assert.ok(next && next.startsWith('/tickets/new?'), `sign-in return is canonical /tickets/new (${next})`);
+        assert.ok(decodeURIComponent(next).includes(page) && decodeURIComponent(next).includes('topic=chat-removal'), 'return keeps the valid prefill');
+    });
+
+    await check('ticket pages bake the navbar return URLs and resync them after Boost, Back and Forward', async () => {
+        const page = 'https://openvibe.chat/' + '😀'.repeat(238) + 'x'.repeat(500 - 'https://openvibe.chat/'.length - 476);
+        const anon = await t.get(`/tickets/new?site=openvibe.chat&page=${encodeURIComponent(page)}&topic=chat-removal`);
+        const m = anon.text.match(/data-ov-nav-return="([^"]+)"/);
+        assert.ok(m, 'main carries the baked nav return');
+        const navReturn = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>'));
+        for (const key of ['loginUrl', 'logoutUrl', 'silentLogin']) {
+            assert.ok(typeof navReturn[key] === 'string' && navReturn[key].includes('/auth/'), `${key} rendered`);
+            assert.ok(!navReturn[key].includes('{path}') && !navReturn[key].includes('{url}'), `${key} is fixed, not a template`);
+            assert.ok(decodeURIComponent(navReturn[key]).includes('prefill='), `${key} keeps the compact ticket return`);
+        }
+        assert.ok(anon.text.includes('ov:boost:load') && anon.text.includes('popstate') && anon.text.includes('pageshow'), 'Boost swaps and Back/Forward resync the navbar');
+        assert.ok(anon.text.includes('OpenVibeNavbar.init'), 'fixed options survive the swap');
+        assert.ok(anon.text.includes('data-ov-nav-return'), 'layout carries the return attr');
+        const home = await t.get('/');
+        assert.ok(home.text.includes('/auth/login?next={path}') || /loginUrl[^}]*\/auth\/login\?next=\{path\}/.test(home.text), 'non-ticket pages keep the {path} template');
+    });
+
     await check('sign-in returns to a prefilled chat-removal form with a long message URL', async () => {
         const base = 'https://openvibe.chat/logs/rooms/team/general/2026-12-17?m=';
         const page = base + 'a'.repeat(437 - base.length);

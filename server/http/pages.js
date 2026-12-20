@@ -28,7 +28,7 @@ const { send } = require('../render/layout');
 const { searchArticles, markTerms } = require('../search');
 const tickets = require('../tickets/tickets');
 const store = require('../tickets/store');
-const { compactTicketPath, ticketPrefillToken } = require('../tickets/return-path');
+const { compactTicketPath, ticketPrefillFromQuery, ticketQuery } = require('../tickets/return-path');
 const { isStaff } = require('../tickets/staff');
 
 const SITE_NAME = 'OpenVibe.Help';
@@ -459,33 +459,15 @@ ${problem ? notice(problem, 'warn') : ''}
         subject: 'Remove a message from the public chat archive',
         message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
     };
-    const prefillToken = ticketPrefillToken;
-    const decodePrefill = (raw) => {
-        if (typeof raw !== 'string' || raw.length > 4096) return null;
-        try {
-            const data = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
-            if (!data || data.v !== 1 || typeof data.s !== 'string' || typeof data.p !== 'string' || typeof data.t !== 'string') return null;
-            return { site: data.s, page: data.p, topic: data.t };
-        } catch { return null; }
-    };
     const prefillOf = (q) => {
-        const token = decodePrefill(q.prefill);
-        const src = token || q;
-        const site = String(src.site || '').toLowerCase().replace(/^www\./, '');
-        const pageText = typeof src.page === 'string' ? tickets.cleanText(src.page, tickets.LIMITS.pageUrl + 1) : '';
-        const pageUrl = pageText.length <= tickets.LIMITS.pageUrl && tickets.pageLink(pageText) ? pageText : '';
-        const topic = String(src.topic || '').toLowerCase() === 'chat-removal' ? 'chat-removal' : '';
-        return { site: catalog.byId.has(site) ? site : '', pageUrl, topic };
+        const pre = ticketPrefillFromQuery(q, { sites: catalog.byId });
+        return { site: pre.site, pageUrl: pre.page, topic: pre.topic };
     };
-    const ticketQuery = (pre) => {
-        const q = { ...(pre.site ? { site: pre.site } : {}), ...(pre.pageUrl ? { page: pre.pageUrl } : {}), ...(pre.topic ? { topic: pre.topic } : {}) };
-        return Object.keys(q).length ? `?${new URLSearchParams(q)}` : '';
-    };
-    const returnPath = (pre) => compactTicketPath(`/tickets/new${ticketQuery(pre)}`);
+    const queryOf = (pre) => ticketQuery({ site: pre.site, page: pre.pageUrl, topic: pre.topic });
+    const returnPath = (pre) => compactTicketPath(`/tickets/new${queryOf(pre)}`, { sites: catalog.byId });
     r.get('/help/new', (req, res) => {
-        const q = new URLSearchParams();
-        for (const k of ['site', 'page', 'topic']) if (typeof req.query[k] === 'string' && req.query[k]) q.set(k, req.query[k]);
-        return res.redirect(302, `/tickets/new${q.toString() ? `?${q}` : ''}`);
+        const pre = prefillOf(req.query);
+        return res.redirect(302, returnPath(pre));
     });
     r.get('/tickets/new', async (req, res) => {
         const pre = prefillOf(req.query);

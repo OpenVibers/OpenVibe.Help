@@ -185,8 +185,11 @@ function createSso({ config, keys, fetchImpl = globalThis.fetch, now = () => Dat
 
         // The shared navbar's silent sign-in sends the whole page address: turn an absolute URL on one of this
         // site's own origins into its path before the SDK sees it (the SDK would treat another host as another site).
+        // Express routes are case-insensitive and allow a trailing slash, so the same normalized path is checked here.
         r.use((req, _res, next) => {
-            if (req.method === 'GET' && req.path === '/login') {
+            const path = String(req.path || '');
+            const local = (path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path).toLowerCase();
+            if (req.method === 'GET' && local === '/login') {
                 const target = sanitizeNext(req.query.next, config);
                 if (target === '/') delete req.query.next; else req.query.next = target;
             }
