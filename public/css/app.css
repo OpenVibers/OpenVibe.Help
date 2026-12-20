@@ -16,8 +16,6 @@ h3 { font-size: 1.08rem; margin: 1.2rem 0 .4rem; }
 .crumbs { font-size: .9rem; color: var(--text-muted, #7386a3); margin: 0 0 10px; overflow-wrap: anywhere; }
 code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; }
 code { overflow-wrap: anywhere; }
-/* M7-2 audit (owner, 12-20): inline code inside a small line (the provenance line) shrank twice
-   (.88em of .85rem = 11.97px, under the 12px floor). Inline code never goes below 12px now. */
 code { font-size: max(.75rem, .88em); }
 pre { background: var(--bg-secondary, #0f1729); border: 1px solid var(--border, #1f2d47); border-radius: 8px; padding: 10px 12px; overflow-x: auto; white-space: pre; }
 pre code { overflow-wrap: normal; }
@@ -139,14 +137,12 @@ mark { background: var(--warning, #f59e0b); color: #10151f; border-radius: 3px; 
   /* The lone link under a section: a vertical-only hit area, the width stays as it is. */
   p.small a:only-child { position: relative; }
   p.small a:only-child::after { content: ''; position: absolute; left: 0; right: 0; top: -14px; bottom: -14px; }
-  /* M7-2 audit: breadcrumb links measured 19px tall to a finger. */
   .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
 
-/* The fold (the owner's short-pages rule): closed on a phone, and where there is room it looks like the section it
-   replaces: a heading and its content, with no card around it. The marker is hidden on every screen: the heading is
-   the control, and the phone hint says a tap opens it (a lone disclosure triangle above the heading read as debris). */
+/* The fold (the owner's short-pages rule): closed on a phone; with room, a heading and its content, no card.
+   The marker is hidden everywhere: the heading is the control. */
 .hp-fold-block { margin-top: 32px; }
 .hp-fold-block > summary { display: block; list-style: none; padding: 0; }
 .hp-fold-block > summary::-webkit-details-marker { display: none; }
@@ -179,9 +175,8 @@ mark { background: var(--warning, #f59e0b); color: #10151f; border-radius: 3px; 
 .notice.signin-prompt { display: grid; gap: 12px; justify-items: start; }
 .notice.signin-prompt p { margin: 0; }
 
-/* Tables on a phone (phone sweep, 2026-11-01): a table of three columns or more whose cells name their column (data-label) shows each row as a card, the first
-   cell its title and every other cell named by its column (html.js gives each cell its data-label). Narrower tables
-   stay tables. Nothing is left out and nothing scrolls sideways. */
+/* Tables on a phone (2026-11-01): 3+ columns with data-label cells become cards, first cell the title, the
+   rest named by column. Narrower tables stay tables; nothing scrolls sideways. */
 @media (max-width: 640px) {
     .table-wrap:has(> table thead th:nth-child(3)):has(> table td[data-label]) { overflow: visible; }
     .table-wrap > table:has(thead th:nth-child(3)):has(td[data-label]) { display: block; }
@@ -196,6 +191,4 @@ mark { background: var(--warning, #f59e0b); color: #10151f; border-radius: 3px; 
 /* Design rule 201 (the owner, 11-14): a page starts within 12 px of the bar, 8 px on a phone. */
 @media (max-width: 640px) { .page { padding-top: 8px; } }
 
-/* M7-2 audit (owner, 12-20): the one-account network groups' glyphs are inline SVGs hard-sized 14px by the
-   shared showcase markup, under the 18-24px beside-words band the audit measures. 20px here. */
 .sc-onenet-groups svg { width: 20px; height: 20px; }
