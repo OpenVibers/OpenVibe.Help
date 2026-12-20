@@ -49,10 +49,15 @@ function publicPages(catalog) {
         { path: '/docs', changefreq: 'monthly', priority: 0.5, title: 'OpenVibe.Help API guide', text: 'Find sites and answers with the public JSON API, and read the authentication rules for private support tickets.' },
         { path: '/updates', changefreq: 'daily', priority: 0.5, title: `What shipped on ${SITE_NAME}`, text: 'This site\'s update log, from the network changelog feed.' },
     ];
-    const sites = catalog.sites.map((s) => ({
-        path: `/sites/${s.id}`, changefreq: 'weekly', priority: s.live ? 0.8 : 0.6,
-        title: `${s.name} help: questions and answers`, text: `${s.state === 'live' ? 'Live' : 'Coming'}: ${s.oneLine} ${s.description || ''}`.trim(),
-    }));
+    const sites = catalog.sites.map((s) => {
+        // FAQ wording only when the site actually has questions here — the site page itself says "No
+        // questions yet" for the rest, and llms-full must not promise answers the page does not have.
+        const faqs = (catalog.bySite && (catalog.bySite.get(s.id) || catalog.bySite.get(s.domain))) || catalog.articles.filter((a) => a.site === s.domain || a.site === s.id);
+        return {
+            path: `/sites/${s.id}`, changefreq: 'weekly', priority: s.live ? 0.8 : 0.6,
+            title: faqs.length ? `${s.name} help: questions and answers` : `${s.name} help`, text: `${s.state === 'live' ? 'Live' : 'Coming'}: ${s.oneLine} ${s.description || ''}`.trim(),
+        };
+    });
     const articles = catalog.articles.map((a) => ({
         path: a.path, changefreq: 'monthly', priority: 0.5,
         title: a.question, text: `${a.answer} (Answered by ${a.siteName}.)`,
