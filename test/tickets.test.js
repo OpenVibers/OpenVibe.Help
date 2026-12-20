@@ -46,6 +46,36 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         const bad = await t.get('/tickets/new?topic=something-else', { as: kim });
         assert.ok(!bad.text.includes('Message link or quote:'), 'unknown topic does not prefill');
     });
+    await check('sign-in returns to a prefilled chat-removal form with a long message URL', async () => {
+        const base = 'https://openvibe.chat/logs/rooms/team/general/2026-12-17?m=';
+        const page = base + 'a'.repeat(437 - base.length);
+        const anon = await t.get(`/tickets/new?site=openvibe.chat&page=${encodeURIComponent(page)}&topic=chat-removal`);
+        assert.strictEqual(anon.status, 401, anon.text);
+        const m = anon.text.match(/href="(\/auth\/login\?next=[^"]+)"/);
+        assert.ok(m, 'sign-in link present');
+        const loginPath = m[1].replace(/&amp;/g, '&');
+        const next = new URL(loginPath, 'https://openvibe.help').searchParams.get('next');
+        assert.ok(next && next.length > 500, `return URL survives past 500 characters (${next && next.length})`);
+        assert.ok(next.includes('chat-removal') && next.includes('site=openvibe.chat'));
+        const login = await t.get(loginPath);
+        assert.strictEqual(login.status, 302, login.text);
+        const loc = new URL(login.headers.get('location'));
+        const flowCookie = login.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+        const code = t.network.issueCode(kim, loc.searchParams.get('code_challenge'));
+        const cb = await t.get(`/auth/callback?code=${code}&state=${loc.searchParams.get('state')}`, { cookie: flowCookie });
+        assert.strictEqual(cb.status, 302, cb.text);
+        const back = cb.headers.get('location');
+        assert.ok(back && back.startsWith('/tickets/new?'), `lands back on the form (${back})`);
+        const qs = new URL(back, 'https://openvibe.help').searchParams;
+        assert.strictEqual(qs.get('topic'), 'chat-removal');
+        assert.strictEqual(qs.get('site'), 'openvibe.chat');
+        assert.strictEqual(qs.get('page'), page);
+        const session = cb.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+        const form = await t.get(back, { cookie: session });
+        assert.strictEqual(form.status, 200, form.text);
+        assert.ok(form.text.includes('Message link or quote:'), 'prefilled chat-removal message');
+        assert.ok(form.text.includes(`value="${page}"`), 'prefilled page URL kept');
+    });
 
     await check('a signed-in person opens a ticket; its description is the first message of one conversation', async () => {
         const r = await create(ticket);

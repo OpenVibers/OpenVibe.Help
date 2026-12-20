@@ -51,7 +51,9 @@ function sanitizeNext(next, config) {
         if (!ownOrigins(config).has(u.origin)) return '/';
         next = `${u.pathname}${u.search}${u.hash}`;
     }
-    if (typeof next !== 'string' || !/^\/(?!\/|\\)/.test(next) || next.length > 500) return '/';
+    // 2048 leaves room for a prefilled ticket URL (a 500-character page address is percent-encoded into the
+    // query, plus site and topic), so the OAuth callback returns to the form instead of the home page.
+    if (typeof next !== 'string' || !/^\/(?!\/|\\)/.test(next) || next.length > 2048) return '/';
     return next;
 }
 
