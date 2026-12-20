@@ -51,9 +51,9 @@ function sanitizeNext(next, config) {
         if (!ownOrigins(config).has(u.origin)) return '/';
         next = `${u.pathname}${u.search}${u.hash}`;
     }
-    // 2048 leaves room for a prefilled ticket URL (a 500-character page address is percent-encoded into the
-    // query, plus site and topic), so the OAuth callback returns to the form instead of the home page.
-    if (typeof next !== 'string' || !/^\/(?!\/|\\)/.test(next) || next.length > 2048) return '/';
+    // A prefilled ticket return path can carry a percent-encoded 500-character page URL, or the compact
+    // prefill token used when that path would not fit safely in the OAuth next cookie; keep both away from /.
+    if (typeof next !== 'string' || !/^\/(?!\/|\\)/.test(next) || next.length > 4096) return '/';
     return next;
 }
 

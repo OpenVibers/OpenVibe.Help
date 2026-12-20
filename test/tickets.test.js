@@ -77,6 +77,51 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         assert.ok(form.text.includes(`value="${page}"`), 'prefilled page URL kept');
     });
 
+    await check('every accepted page URL survives prefill, sign-in and submission with or without the topic', async () => {
+        const intl = (n) => {
+            const base = 'https://openvibe.chat/logs/';
+            const unit = '测试路径/';
+            let s = base;
+            while (s.length + unit.length <= n) s += unit;
+            return s + 'a'.repeat(Math.max(0, n - s.length));
+        };
+        const p119 = intl(119);
+        const p199 = intl(199);
+        const p500 = 'https://openvibe.chat/' + '😀'.repeat(238) + 'x'.repeat(500 - 'https://openvibe.chat/'.length - 476);
+        assert.equal(p119.length, 119); assert.equal(p199.length, 199); assert.equal(p500.length, 500);
+        const signInAndSubmit = async (page, topic) => {
+            const params = { site: 'openvibe.chat', page, ...(topic ? { topic } : {}) };
+            const anon = await t.get(`/tickets/new?${new URLSearchParams(params)}`);
+            assert.strictEqual(anon.status, 401, anon.text);
+            const m = anon.text.match(/href="(\/auth\/login\?next=[^"]+)"/);
+            assert.ok(m, 'sign-in link present');
+            const loginPath = m[1].replace(/&amp;/g, '&');
+            const next = new URL(loginPath, 'https://openvibe.help').searchParams.get('next');
+            assert.ok(next && next.startsWith('/tickets/new?'), 'sign-in keeps a form return path');
+            assert.ok(next.length <= 4096, `return path fits (${next.length})`);
+            const login = await t.get(loginPath);
+            assert.strictEqual(login.status, 302, login.text);
+            const loc = new URL(login.headers.get('location'));
+            const flowCookie = login.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+            const code = t.network.issueCode(kim, loc.searchParams.get('code_challenge'));
+            const cb = await t.get(`/auth/callback?code=${code}&state=${loc.searchParams.get('state')}`, { cookie: flowCookie });
+            assert.strictEqual(cb.status, 302, cb.text);
+            const back = cb.headers.get('location');
+            assert.ok(back && back.startsWith('/tickets/new?'), `lands back on the form (${back})`);
+            const session = cb.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+            const form = await t.get(back, { cookie: session });
+            assert.strictEqual(form.status, 200, form.text);
+            assert.ok(form.text.includes(`value="${page}"`), 'prefilled page URL kept verbatim');
+            if (topic) assert.ok(form.text.includes('Message link or quote:'), 'prefilled chat-removal message');
+            const made = await t.get('/tickets', { cookie: session, form: { site: 'openvibe.chat', subject: `Link ${page.length}`, message: 'From the form', page_url: page }, headers: SAME });
+            assert.strictEqual(made.status, 303, made.text);
+            const ticketPage = await t.get(made.headers.get('location'), { cookie: session });
+            assert.strictEqual(ticketPage.status, 200, ticketPage.text);
+            assert.ok(ticketPage.text.includes(page), 'submitted page URL stored');
+        };
+        for (const page of [p119, p199, p500]) for (const topic of [null, 'chat-removal']) await signInAndSubmit(page, topic);
+    });
+
     await check('a signed-in person opens a ticket; its description is the first message of one conversation', async () => {
         const r = await create(ticket);
         assert.strictEqual(r.status, 201, r.text);

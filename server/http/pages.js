@@ -458,15 +458,34 @@ ${problem ? notice(problem, 'warn') : ''}
         subject: 'Remove a message from the public chat archive',
         message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
     };
+    const prefillToken = (pre) => Buffer.from(JSON.stringify({ v: 1, s: pre.site || '', p: pre.pageUrl || '', t: pre.topic || '' })).toString('base64url');
+    const decodePrefill = (raw) => {
+        if (typeof raw !== 'string' || raw.length > 4096) return null;
+        try {
+            const data = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
+            if (!data || data.v !== 1 || typeof data.s !== 'string' || typeof data.p !== 'string' || typeof data.t !== 'string') return null;
+            return { site: data.s, page: data.p, topic: data.t };
+        } catch { return null; }
+    };
     const prefillOf = (q) => {
-        const site = String(q.site || '').toLowerCase().replace(/^www\./, '');
-        const pageUrl = typeof q.page === 'string' && q.page.length <= tickets.LIMITS.pageUrl ? tickets.pageLink(q.page) : null;
-        const topic = String(q.topic || '').toLowerCase() === 'chat-removal' ? 'chat-removal' : '';
-        return { site: catalog.byId.has(site) ? site : '', pageUrl: pageUrl || '', topic };
+        const token = decodePrefill(q.prefill);
+        const src = token || q;
+        const site = String(src.site || '').toLowerCase().replace(/^www\./, '');
+        const pageText = typeof src.page === 'string' ? tickets.cleanText(src.page, tickets.LIMITS.pageUrl + 1) : '';
+        const pageUrl = pageText.length <= tickets.LIMITS.pageUrl && tickets.pageLink(pageText) ? pageText : '';
+        const topic = String(src.topic || '').toLowerCase() === 'chat-removal' ? 'chat-removal' : '';
+        return { site: catalog.byId.has(site) ? site : '', pageUrl, topic };
     };
     const ticketQuery = (pre) => {
         const q = { ...(pre.site ? { site: pre.site } : {}), ...(pre.pageUrl ? { page: pre.pageUrl } : {}), ...(pre.topic ? { topic: pre.topic } : {}) };
         return Object.keys(q).length ? `?${new URLSearchParams(q)}` : '';
+    };
+    const returnPath = (pre) => {
+        const classic = `/tickets/new${ticketQuery(pre)}`;
+        // Keep the readable classic query while its cookie value fits; otherwise carry the same prefill in a
+        // compact URL-safe token so a 500-character international page URL still survives OAuth.
+        if (classic.length <= 4096 && encodeURIComponent(classic).length <= 3800) return classic;
+        return `/tickets/new?prefill=${prefillToken(pre)}`;
     };
     r.get('/help/new', (req, res) => {
         const q = new URLSearchParams();
@@ -477,7 +496,7 @@ ${problem ? notice(problem, 'warn') : ''}
         const pre = prefillOf(req.query);
         if (pre.topic === 'chat-removal') { pre.subject = CHAT_REMOVAL.subject; pre.message = CHAT_REMOVAL.message; }
         const replies = await measuredReplies();
-        const back = `/tickets/new${ticketQuery(pre)}`;
+        const back = returnPath(pre);
         if (!signedIn(req)) return page(req, res, {
             title: 'Open a ticket', crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: 'New' }],
             // The action first on a phone (12-09, UI note #121: the reply-time callouts pushed Sign in under the bottom bar).
