@@ -122,6 +122,46 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         for (const page of [p119, p199, p500]) for (const topic of [null, 'chat-removal']) await signInAndSubmit(page, topic);
     });
 
+    await check('navbar, noscript and quiet sign-in share the compact return path and fit real OAuth cookies', async () => {
+        const intl = (n) => {
+            const base = 'https://openvibe.chat/logs/';
+            const unit = '测试路径/';
+            let s = base;
+            while (s.length + unit.length <= n) s += unit;
+            return s + 'a'.repeat(Math.max(0, n - s.length));
+        };
+        const p350 = intl(350);
+        const p500 = 'https://openvibe.chat/' + '😀'.repeat(238) + 'x'.repeat(500 - 'https://openvibe.chat/'.length - 476);
+        for (const page of [p350, p500]) for (const topic of [null, 'chat-removal']) {
+            const params = { site: 'openvibe.chat', page, ...(topic ? { topic } : {}) };
+            const anon = await t.get(`/tickets/new?${new URLSearchParams(params)}`);
+            assert.strictEqual(anon.status, 401, anon.text);
+            const urls = [...new Set(anon.text.match(/\/auth\/login\?[^"'\s<]+/g) || [])];
+            assert.ok(urls.length >= 2 && urls.some((u) => u.includes('silent=1')), `navbar, noscript and quiet sign-in links render (${urls.length})`);
+            for (const raw of urls) {
+                const next = new URL(raw.replace(/&amp;/g, '&'), 'https://openvibe.help').searchParams.get('next');
+                assert.ok(next && next.length <= 4096, `login next fits (${next && next.length})`);
+                assert.ok(next.startsWith('/tickets/new?prefill='), `login uses the compact prefill (${next})`);
+            }
+            const rawPath = `/tickets/new?${new URLSearchParams(params)}`;
+            const login = await t.get(`/auth/login?next=${encodeURIComponent(rawPath)}`);
+            assert.strictEqual(login.status, 302, login.text);
+            const flowCookies = login.headers.getSetCookie();
+            assert.ok(flowCookies.length > 0 && flowCookies.every((c) => c.length <= 4096), 'flow cookie fits Chrome limit');
+            const loc = new URL(login.headers.get('location'));
+            const flowCookie = flowCookies.map((c) => c.split(';')[0]).join('; ');
+            const code = t.network.issueCode(kim, loc.searchParams.get('code_challenge'));
+            const cb = await t.get(`/auth/callback?code=${code}&state=${loc.searchParams.get('state')}`, { cookie: flowCookie });
+            assert.strictEqual(cb.status, 302, cb.text);
+            const back = cb.headers.get('location');
+            assert.ok(back && back.startsWith('/tickets/new?prefill='), `callback returns the compact form path (${back})`);
+            const session = cb.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+            const form = await t.get(back, { cookie: session });
+            assert.strictEqual(form.status, 200, form.text);
+            assert.ok(form.text.includes(`value="${page}"`), 'the long page URL survives all sign-in entries');
+        }
+    });
+
     await check('a signed-in person opens a ticket; its description is the first message of one conversation', async () => {
         const r = await create(ticket);
         assert.strictEqual(r.status, 201, r.text);

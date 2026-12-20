@@ -43,6 +43,7 @@ function assetVersion(rel) {
     return v;
 }
 const asset = (rel) => `/${rel}?v=${assetVersion(rel)}`;
+const { compactTicketPath } = require('../tickets/return-path');
 
 // The deployed release (app.js sets it from openvibe-shared/release): openvibe-shared/boost swaps a page in place only
 // between pages of the same release, and does a normal load across a deploy.
@@ -57,7 +58,10 @@ function renderPage(o) {
     const viewer = o.viewer || { kind: 'anonymous' };
     const signedIn = viewer.kind === 'user';
     const pathNow = o.path || '/';
-    const loginNext = encodeURIComponent(pathNow);
+    const compactPath = compactTicketPath(pathNow);
+    const compacted = compactPath !== pathNow;
+    const loginNext = encodeURIComponent(compactPath);
+    const silentNext = `next=${loginNext}`;
     const canonical = `${o.config.baseUrl}${pathNow.split('?')[0]}`;
     // A public page names its Markdown twin (openvibe-shared/agent-layer); a signed-in page and a 404 do not.
     const hasTwin = TWIN_PATH_RE.test(canonical.slice(String(o.config.baseUrl).length)) && o.status !== 404;
@@ -68,11 +72,11 @@ function renderPage(o) {
         appBar: [{ label: 'Home', href: '/', icon: 'fa-house' }, { label: 'Answers', href: '/sites', icon: 'fa-circle-info' }, { label: 'Search', href: '/search', icon: 'fa-magnifying-glass' }, { label: 'Tickets', href: '/tickets', icon: 'fa-ticket' }],   // phones: the bottom tab bar (Shared 4.20)
         search: { page: '/search', label: 'OpenVibe.Help' },   // the navbar's magnifier: this site first, then this page (Shared 4.21)
         history: { type: 'page', title: o.title || SITE_NAME },
-        silentLogin: `${o.config.baseUrl}/auth/login?silent=1&next={url}`,
+        silentLogin: compacted ? `${o.config.baseUrl}/auth/login?silent=1&${silentNext}` : `${o.config.baseUrl}/auth/login?silent=1&next={url}`,
         sessionUrl: '/auth/me',
         tokenUrl: '/auth/navbar-token',
-        loginUrl: '/auth/login?next={path}',           // filled from the current page (boost moves between pages)
-        logoutUrl: '/auth/logout?next={path}',   // Sign out in the shared navbar ends this site's session too
+        loginUrl: compacted ? `/auth/login?${silentNext}` : '/auth/login?next={path}',           // filled from the current page (boost moves between pages)
+        logoutUrl: compacted ? `/auth/logout?${silentNext}` : '/auth/logout?next={path}',   // Sign out in the shared navbar ends this site's session too
         notificationsRealtime: true,             // the bell hears new notifications over OpenVibe.Events (Shared 1.22.0)
     };
     const footer = { service: 'help', variant: 'full', mount: '#ov-footer', brandName: SITE_NAME, updates: '/updates' };

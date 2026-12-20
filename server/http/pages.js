@@ -28,6 +28,7 @@ const { send } = require('../render/layout');
 const { searchArticles, markTerms } = require('../search');
 const tickets = require('../tickets/tickets');
 const store = require('../tickets/store');
+const { compactTicketPath, ticketPrefillToken } = require('../tickets/return-path');
 const { isStaff } = require('../tickets/staff');
 
 const SITE_NAME = 'OpenVibe.Help';
@@ -458,7 +459,7 @@ ${problem ? notice(problem, 'warn') : ''}
         subject: 'Remove a message from the public chat archive',
         message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
     };
-    const prefillToken = (pre) => Buffer.from(JSON.stringify({ v: 1, s: pre.site || '', p: pre.pageUrl || '', t: pre.topic || '' })).toString('base64url');
+    const prefillToken = ticketPrefillToken;
     const decodePrefill = (raw) => {
         if (typeof raw !== 'string' || raw.length > 4096) return null;
         try {
@@ -480,13 +481,7 @@ ${problem ? notice(problem, 'warn') : ''}
         const q = { ...(pre.site ? { site: pre.site } : {}), ...(pre.pageUrl ? { page: pre.pageUrl } : {}), ...(pre.topic ? { topic: pre.topic } : {}) };
         return Object.keys(q).length ? `?${new URLSearchParams(q)}` : '';
     };
-    const returnPath = (pre) => {
-        const classic = `/tickets/new${ticketQuery(pre)}`;
-        // Keep the readable classic query while its cookie value fits; otherwise carry the same prefill in a
-        // compact URL-safe token so a 500-character international page URL still survives OAuth.
-        if (classic.length <= 4096 && encodeURIComponent(classic).length <= 3800) return classic;
-        return `/tickets/new?prefill=${prefillToken(pre)}`;
-    };
+    const returnPath = (pre) => compactTicketPath(`/tickets/new${ticketQuery(pre)}`);
     r.get('/help/new', (req, res) => {
         const q = new URLSearchParams();
         for (const k of ['site', 'page', 'topic']) if (typeof req.query[k] === 'string' && req.query[k]) q.set(k, req.query[k]);
