@@ -28,6 +28,7 @@ const { openStore } = require('./db');
 const { createCatalog } = require('./catalog');
 const { createSearchIndex } = require('./search-index');
 const { createNetworkSearch } = require('./search');
+const { createTermsLinker } = require('./terms-linker');
 const { createKeyStore } = require('./auth/keys');
 const { createSso } = require('./auth/sso');
 const { createPrincipal } = require('./http/principal');
@@ -62,7 +63,8 @@ async function createApp(opts = {}) {
     // nothing hand-written. The search cache lives in this process for its 5 minutes.
     const catalog = createCatalog({ now: s.now });
     const search = createNetworkSearch({ config, fetchImpl, now: s.now, log });
-    const ctx = { config, s, keys, sso, principal, catalog, search, log };
+    const terms = opts.terms || createTermsLinker({ config, fetchImpl, now: s.now, log });
+    const ctx = { config, s, keys, sso, principal, catalog, search, terms, log };
     // The articles in OpenVibe.Search (./search-index.js), swept on its own timer once server/index.js starts it.
     ctx.searchIndex = opts.searchIndex || createSearchIndex({ config, s, catalog, log });
 
