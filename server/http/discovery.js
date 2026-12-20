@@ -42,10 +42,15 @@ function homeJsonLd(config) {
  * renderings of this one list and cannot drift apart.
  */
 function publicPages(catalog) {
+    // Directory coverage is every site; answers coverage is only the sites that publish FAQs (the rest say
+    // "No questions yet" on their page) — the index copy must distinguish the two, never promise answers
+    // for every site.
+    const faqCount = (s) => (((catalog.bySite && (catalog.bySite.get(s.id) || catalog.bySite.get(s.domain))) || catalog.articles.filter((a) => a.site === s.domain || a.site === s.id)).length);
+    const withFaqs = catalog.sites.filter((s) => faqCount(s) > 0).length;
     const static_ = [
-        { path: '/', changefreq: 'weekly', priority: 1.0, title: 'OpenVibe.Help: answers for every OpenVibe site', text: 'Search the answers of every OpenVibe site, browse the sites one by one, or open a support ticket that stays one conversation.' },
-        { path: '/sites', changefreq: 'weekly', priority: 0.9, title: 'Every OpenVibe site explained', text: `${catalog.sites.length} OpenVibe sites with what each one is, whether it is live yet, and its own questions and answers.` },
-        { path: '/search', changefreq: 'weekly', priority: 0.7, title: 'Search the help centre', text: 'Search every OpenVibe site\'s own answers, and the whole network through OpenVibe.Search.' },
+        { path: '/', changefreq: 'weekly', priority: 1.0, title: 'OpenVibe.Help: help pages for every OpenVibe site', text: `Search the published answers, browse every one of the ${catalog.sites.length} sites one by one, or open a support ticket that stays one conversation.` },
+        { path: '/sites', changefreq: 'weekly', priority: 0.9, title: 'Every OpenVibe site explained', text: `${catalog.sites.length} OpenVibe sites with what each one is and whether it is live yet; ${withFaqs} of them publish questions and answers here.` },
+        { path: '/search', changefreq: 'weekly', priority: 0.7, title: 'Search the help centre', text: 'Search the published answers of every site that has them, and the whole network through OpenVibe.Search.' },
         { path: '/docs', changefreq: 'monthly', priority: 0.5, title: 'OpenVibe.Help API guide', text: 'Find sites and answers with the public JSON API, and read the authentication rules for private support tickets.' },
         { path: '/updates', changefreq: 'daily', priority: 0.5, title: `What shipped on ${SITE_NAME}`, text: 'This site\'s update log, from the network changelog feed.' },
     ];
@@ -78,6 +83,7 @@ function createDiscoveryRoutes(ctx) {
     const abs = (p) => `${site}${p}`;
     const TEXT = cache.htmlHeaders({ maxAge: 3600 });
     const pages = publicPages(catalog);
+    const withFaqs = catalog.sites.filter((s) => (((catalog.bySite && (catalog.bySite.get(s.id) || catalog.bySite.get(s.domain))) || []).length > 0)).length;
     const commandLine = () => `## Command line
 
 Public help JSON and Markdown with curl and jq:
@@ -142,11 +148,11 @@ curl -fsS -H "Accept: text/markdown" "${abs('/docs')}" | head -20
             markdown: true,
             base: site,
             summary: 'OpenVibe.Help: the help centre for every OpenVibe site. Search the answers each site publishes about itself, browse them site by site, or open a support ticket — every answer links back to the site it came from.',
-            details: 'Every site and every question is a page: /sites lists them, /sites/<domain> is one site with its pillars and its questions, and /a/<domain>/<slug> is one question with its answer. /search searches those answers and the network through OpenVibe.Search. Signed in, a person can open a support ticket; the ticket and its conversation are private to them (and to OpenVibe staff). Every page is server-rendered and readable without JavaScript.',
+            details: 'Every site and every published question is a page: /sites lists them, /sites/<domain> is one site with its pillars and, where it publishes them, its questions, and /a/<domain>/<slug> is one question with its answer. /search searches those answers and the network through OpenVibe.Search. Signed in, a person can open a support ticket; the ticket and its conversation are private to them (and to OpenVibe staff). Every page is server-rendered and readable without JavaScript.',
             sections: [
                 { title: 'Start here', links: [
-                    { title: 'OpenVibe.Help', url: abs('/'), note: 'search the answers for every site, browse the sites one by one, open a support ticket' },
-                    { title: 'Every OpenVibe site', url: abs('/sites'), note: `${catalog.sites.length} sites with their state and their own words` },
+                    { title: 'OpenVibe.Help', url: abs('/'), note: 'search the published answers, browse every site one by one, open a support ticket' },
+                    { title: 'Every OpenVibe site', url: abs('/sites'), note: `${catalog.sites.length} sites with their state; ${withFaqs} of them publish answers here` },
                     { title: 'Search', url: abs('/search?q=help'), note: 'the help articles and the network, in two sections' },
                     { title: 'API guide', url: abs('/docs'), note: 'public reads, private tickets and OpenAPI' },
                     { title: `What shipped on ${SITE_NAME}`, url: abs('/updates') },
