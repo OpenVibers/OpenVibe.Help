@@ -37,6 +37,17 @@ assert.ok(/\.sc-onenet-jump svg \{ width: 20px; height: 20px; \}/.test(css), 'ne
             const sizes = await pg.evaluate(`[...document.querySelectorAll('.sc-onenet-jump svg')].map((s) => { const r = s.getBoundingClientRect(); return [r.width, r.height]; })`);
             assert.ok(Array.isArray(sizes) && sizes.length >= 1, `${width}px: jump glyphs present (${JSON.stringify(sizes)})`);
             for (const [w, hgt] of sizes) assert.ok(Math.abs(w - 20) <= 0.6 && Math.abs(hgt - 20) <= 0.6, `${width}px: every jump glyph renders 20x20 (got ${w}x${hgt})`);
+            await pg.goto(t.base + '/sites', { quietMs: 20, maxMs: 3000, minMs: 30 });
+            const fold = await pg.evaluate(`(() => {
+                const details = document.querySelector('#sites-source');
+                const summary = details.querySelector('summary');
+                const icon = summary.querySelector('svg');
+                const { width, height } = icon.getBoundingClientRect();
+                summary.click();
+                return { width, height, label: summary.textContent.trim(), open: details.open };
+            })()`);
+            assert.deepStrictEqual(fold, { width: 20, height: 20, label: 'Source and version', open: true },
+                `${width}px: the source disclosure has a 20px chevron and opens`);
             await pg.close();
         }
         console.log('help-audit-fixes: code floor 12px, breadcrumbs 44px to a finger, jump glyphs render 20px at 390+1280');
