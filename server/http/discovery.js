@@ -42,17 +42,27 @@ function homeJsonLd(config) {
  * renderings of this one list and cannot drift apart.
  */
 function publicPages(catalog) {
+    // Directory coverage is every site; answers coverage is only the sites that publish FAQs (the rest say
+    // "No questions yet" on their page) — the index copy must distinguish the two, never promise answers
+    // for every site.
+    const faqCount = (s) => (((catalog.bySite && (catalog.bySite.get(s.id) || catalog.bySite.get(s.domain))) || catalog.articles.filter((a) => a.site === s.domain || a.site === s.id)).length);
+    const withFaqs = catalog.sites.filter((s) => faqCount(s) > 0).length;
     const static_ = [
-        { path: '/', changefreq: 'weekly', priority: 1.0, title: 'OpenVibe.Help home', text: 'Search the answers of every OpenVibe site, browse the sites one by one, or open a support ticket that stays one conversation.' },
-        { path: '/sites', changefreq: 'weekly', priority: 0.9, title: 'Every OpenVibe site', text: `${catalog.sites.length} OpenVibe sites with what each one is, whether it is live yet, and its own questions and answers.` },
-        { path: '/search', changefreq: 'weekly', priority: 0.7, title: 'Search the help centre', text: 'Search every OpenVibe site\'s own answers, and the whole network through OpenVibe.Search.' },
+        { path: '/', changefreq: 'weekly', priority: 1.0, title: 'OpenVibe.Help: help pages for every OpenVibe site', text: `Search the published answers, browse every one of the ${catalog.sites.length} sites one by one, or open a support ticket that stays one conversation.` },
+        { path: '/sites', changefreq: 'weekly', priority: 0.9, title: 'Every OpenVibe site explained', text: `${catalog.sites.length} OpenVibe sites with what each one is and whether it is live yet; ${withFaqs} of them publish questions and answers here.` },
+        { path: '/search', changefreq: 'weekly', priority: 0.7, title: 'Search the help centre', text: 'Search the published answers of every site that has them, and the whole network through OpenVibe.Search.' },
         { path: '/docs', changefreq: 'monthly', priority: 0.5, title: 'OpenVibe.Help API guide', text: 'Find sites and answers with the public JSON API, and read the authentication rules for private support tickets.' },
         { path: '/updates', changefreq: 'daily', priority: 0.5, title: `What shipped on ${SITE_NAME}`, text: 'This site\'s update log, from the network changelog feed.' },
     ];
-    const sites = catalog.sites.map((s) => ({
-        path: `/sites/${s.id}`, changefreq: 'weekly', priority: s.live ? 0.8 : 0.6,
-        title: s.name, text: `${s.state === 'live' ? 'Live' : 'Coming'}: ${s.oneLine} ${s.description || ''}`.trim(),
-    }));
+    const sites = catalog.sites.map((s) => {
+        // FAQ wording only when the site actually has questions here — the site page itself says "No
+        // questions yet" for the rest, and llms-full must not promise answers the page does not have.
+        const faqs = (catalog.bySite && (catalog.bySite.get(s.id) || catalog.bySite.get(s.domain))) || catalog.articles.filter((a) => a.site === s.domain || a.site === s.id);
+        return {
+            path: `/sites/${s.id}`, changefreq: 'weekly', priority: s.live ? 0.8 : 0.6,
+            title: faqs.length ? `${s.name} help: questions and answers` : `${s.name} help`, text: `${s.state === 'live' ? 'Live' : 'Coming'}: ${s.oneLine} ${s.description || ''}`.trim(),
+        };
+    });
     const articles = catalog.articles.map((a) => ({
         path: a.path, changefreq: 'monthly', priority: 0.5,
         title: a.question, text: `${a.answer} (Answered by ${a.siteName}.)`,
@@ -73,6 +83,7 @@ function createDiscoveryRoutes(ctx) {
     const abs = (p) => `${site}${p}`;
     const TEXT = cache.htmlHeaders({ maxAge: 3600 });
     const pages = publicPages(catalog);
+    const withFaqs = catalog.sites.filter((s) => (((catalog.bySite && (catalog.bySite.get(s.id) || catalog.bySite.get(s.domain))) || []).length > 0)).length;
     const commandLine = () => `## Command line
 
 Public help JSON and Markdown with curl and jq:
@@ -136,12 +147,12 @@ curl -fsS -H "Accept: text/markdown" "${abs('/docs')}" | head -20
             name: SITE_NAME,
             markdown: true,
             base: site,
-            summary: 'OpenVibe.Help: the help and support centre for every OpenVibe site. The answers are generated from OpenVibe.Contracts at boot — each site\'s own manifest, verbatim — so a page here is the product\'s own words, with a link back to where they were read.',
-            details: 'Every site and every question is a page: /sites lists them, /sites/<domain> is one site with its pillars and its questions, and /a/<domain>/<slug> is one question with its answer. /search searches those answers and the network through OpenVibe.Search. Signed in, a person can open a support ticket; the ticket and its conversation are private to them (and to OpenVibe staff). Every page is server-rendered and readable without JavaScript.',
+            summary: 'OpenVibe.Help: the help centre for every OpenVibe site. Search the answers each site publishes about itself, browse them site by site, or open a support ticket — every answer links back to the site it came from.',
+            details: 'Every site and every published question is a page: /sites lists them, /sites/<domain> is one site with its pillars and, where it publishes them, its questions, and /a/<domain>/<slug> is one question with its answer. /search searches those answers and the network through OpenVibe.Search. Signed in, a person can open a support ticket; the ticket and its conversation are private to them (and to OpenVibe staff). Every page is server-rendered and readable without JavaScript.',
             sections: [
                 { title: 'Start here', links: [
-                    { title: 'OpenVibe.Help', url: abs('/'), note: 'search the answers, browse the sites, open a ticket' },
-                    { title: 'Every OpenVibe site', url: abs('/sites'), note: `${catalog.sites.length} sites with their state and their own words` },
+                    { title: 'OpenVibe.Help', url: abs('/'), note: 'search the published answers, browse every site one by one, open a support ticket' },
+                    { title: 'Every OpenVibe site', url: abs('/sites'), note: `${catalog.sites.length} sites with their state; ${withFaqs} of them publish answers here` },
                     { title: 'Search', url: abs('/search?q=help'), note: 'the help articles and the network, in two sections' },
                     { title: 'API guide', url: abs('/docs'), note: 'public reads, private tickets and OpenAPI' },
                     { title: `What shipped on ${SITE_NAME}`, url: abs('/updates') },
@@ -164,6 +175,7 @@ curl -fsS -H "Accept: text/markdown" "${abs('/docs')}" | head -20
                 { title: 'Full text for language models', url: abs('/llms-full.txt') },
                 { title: 'OpenVibe.Search', url: 'https://search.openvibe.network', note: 'the network\'s own index, the "From across OpenVibe" half of /search' },
                 { title: 'OpenVibe.Services', url: 'https://openvibe.services', note: 'apps, keys and capability grants' },
+                { title: 'OpenVibe.Community', url: 'https://openvibe.community', note: 'community forums and discussion for every site' },
                 { title: 'OpenVibe.Network', url: 'https://openvibe.network', note: 'accounts, apps and grants' },
                 { title: 'The OpenVibe network for agents', url: 'https://openvibe.network/agents', note: 'every site and tool, MCP tools and CLI recipes' },
             ],
