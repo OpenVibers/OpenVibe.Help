@@ -92,8 +92,9 @@ function renderPage(o) {
         notificationsRealtime: true,             // the bell hears new notifications over OpenVibe.Events (Shared 1.22.0)
     };
     const footer = { service: 'help', variant: 'full', mount: '#ov-footer', brandName: SITE_NAME, updates: '/updates' };
+    // Boost copies #main attributes before its load event (including history navigation). Shared already
+    // starts navbar and footer on the initial document; only the three return URLs need to travel.
     const navReturnAttr = esc(JSON.stringify(navReturn).replace(/</g, '\\u003c'));
-    const pageConfig = JSON.stringify({ navbar: nav, footer }).replace(/</g, '\\u003c');
     const account = signedIn
         ? html`Signed in as <strong>${viewer.displayName || viewer.username || 'you'}</strong> · <a href="/auth/logout?next=${loginNext}">Sign out</a>`
         : html`<a href="/auth/login?next=${loginNext}">Sign in with OpenVibe</a>`;
@@ -140,65 +141,21 @@ ${render(scripts)}
 ${render(crumbs)}
 ${render(o.body)}
 ${o.path === '/' ? foldBlock({ id: 'shipped', head: `<h2 id="h-shipped">Recently shipped on ${SITE_NAME}</h2>`, html: frame.shipped({ service: 'help', title: `Recently shipped on ${SITE_NAME}` }) }) : ''}
-<script>window.__OV_PAGE = ${pageConfig}; if (typeof window.__OV_NAV_SYNC === 'function') window.__OV_NAV_SYNC();</script>
 </main>
 <script>
 ${VIEW_CLIENT}
-(function () {
-  function pick(value) {
-    if (!value || typeof value !== 'object') return null;
-    if (typeof value.loginUrl !== 'string' || typeof value.logoutUrl !== 'string' || typeof value.silentLogin !== 'string') return null;
-    return { loginUrl: value.loginUrl, logoutUrl: value.logoutUrl, silentLogin: value.silentLogin };
-  }
-  function fromMain() {
-    try {
-      var main = document.getElementById('main');
-      var raw = main && main.getAttribute('data-ov-nav-return');
-      return raw ? pick(JSON.parse(raw)) : null;
-    } catch (e) { return null; }
-  }
-  function fromPage() {
-    return pick(window.__OV_PAGE && window.__OV_PAGE.navbar);
-  }
-  function key(value) {
-    return value ? [value.loginUrl, value.logoutUrl, value.silentLogin].join('\\n') : '';
-  }
-  var last = key(fromMain() || fromPage());
-  window.__OV_NAV_SYNC = function () {
-    var attr = fromMain();
-    var page = fromPage();
-    var attrKey = key(attr);
-    var pageKey = key(page);
-    var next = null;
-    if (page && pageKey !== last && (attrKey === '' || attrKey === last)) next = page;
-    else if (attr) next = attr;
-    else if (page) next = page;
-    if (!next) return;
-    var nav = window.__OV_PAGE && window.__OV_PAGE.navbar;
-    if (nav && typeof nav === 'object') {
-      nav.loginUrl = next.loginUrl;
-      nav.logoutUrl = next.logoutUrl;
-      nav.silentLogin = next.silentLogin;
-    }
-    var nextKey = key(next);
-    if (nextKey === last) return;
-    var N = window.OpenVibeNavbar;
-    if (!N || typeof N.init !== 'function') return;
-    try {
-      var opts = nav && typeof nav === 'object' ? Object.assign({}, nav, next) : next;
-      N.init(opts);
-      last = nextKey;
-    } catch (e) { /* the bar keeps its last URLs */ }
+(() => {
+  const read = () => document.getElementById('main')?.dataset.ovNavReturn;
+  let applied = read();
+  const sync = () => {
+    const next = read();
+    if (!next || next === applied || !window.OpenVibeNavbar) return;
+    window.OpenVibeNavbar.init(JSON.parse(next));
+    applied = next;
   };
-  if (document.addEventListener) document.addEventListener('ov:boost:load', window.__OV_NAV_SYNC);
-  if (window.addEventListener) {
-    window.addEventListener('popstate', window.__OV_NAV_SYNC);
-    window.addEventListener('pageshow', window.__OV_NAV_SYNC);
-  }
+  document.addEventListener('ov:boost:load', sync);
+  window.addEventListener('pageshow', sync);
 })();
-document.addEventListener('DOMContentLoaded', function () {
-  try { if (window.OpenVibeFooter) OpenVibeFooter.init(window.__OV_PAGE.footer); } catch (e) { /* the Frame is optional */ }
-});
 </script>`,
     });
 }

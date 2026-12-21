@@ -79,7 +79,17 @@ function decodeTicketPrefill(raw) {
 /** The validated prefill in a query object (or URLSearchParams): a compact token first, else the plain fields. */
 function ticketPrefillFromQuery(q = {}, opts = {}) {
     const source = q && typeof q === 'object' ? q : {};
-    const get = (key) => (typeof source.get === 'function' ? source.get(key) : source[key]);
+    const get = (key) => {
+        if (!(source instanceof URLSearchParams)) return source[key];
+        const values = source.getAll(key);
+        // Repeated and bracketed parameters are ambiguous, even when a plain value is also present.
+        // Reject only that field; other fields in the same URL can still prefill the form.
+        if (values.length !== 1) return undefined;
+        for (const name of source.keys()) {
+            if (name.startsWith(key + '[')) return undefined;
+        }
+        return values[0];
+    };
     const raw = { prefill: get('prefill'), site: get('site'), page: get('page'), topic: get('topic') };
     const token = decodeTicketPrefill(raw.prefill);
     const src = token || raw;
@@ -114,6 +124,11 @@ function isTicketPath(path) {
     return Boolean(ticketRoute(path));
 }
 
+function ticketPrefillFromPath(path, opts = {}) {
+    const route = ticketRoute(path);
+    return ticketPrefillFromQuery(route?.url.searchParams, opts);
+}
+
 /**
  * The return path used for sign-in and sign-out. Non-ticket pages stay exactly as they are while they fit. Accepted
  * ticket URLs are normalized to /tickets/new (case and the /help/new alias included), their site/page/topic are
@@ -141,7 +156,7 @@ module.exports = {
     compactTicketPath,
     ticketPrefillToken,
     decodeTicketPrefill,
-    ticketPrefillFromQuery,
+    ticketPrefillFromPath,
     validateTicketPrefill,
     ticketQuery,
     ticketRoute,

@@ -28,7 +28,7 @@ const { send } = require('../render/layout');
 const { searchArticles, markTerms } = require('../search');
 const tickets = require('../tickets/tickets');
 const store = require('../tickets/store');
-const { compactTicketPath, ticketPrefillFromQuery, ticketQuery } = require('../tickets/return-path');
+const { compactTicketPath, ticketPrefillFromPath, ticketQuery } = require('../tickets/return-path');
 const { isStaff } = require('../tickets/staff');
 
 const SITE_NAME = 'OpenVibe.Help';
@@ -460,18 +460,18 @@ ${problem ? notice(problem, 'warn') : ''}
         subject: 'Remove a message from the public chat archive',
         message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
     };
-    const prefillOf = (q) => {
-        const pre = ticketPrefillFromQuery(q, { sites: catalog.byId });
+    const prefillOf = (path) => {
+        const pre = ticketPrefillFromPath(path, { sites: catalog.byId });
         return { site: pre.site, pageUrl: pre.page, topic: pre.topic };
     };
     const queryOf = (pre) => ticketQuery({ site: pre.site, page: pre.pageUrl, topic: pre.topic });
     const returnPath = (pre) => compactTicketPath(`/tickets/new${queryOf(pre)}`, { sites: catalog.byId });
     r.get('/help/new', (req, res) => {
-        const pre = prefillOf(req.query);
+        const pre = prefillOf(req.originalUrl);
         return res.redirect(302, returnPath(pre));
     });
     r.get('/tickets/new', async (req, res) => {
-        const pre = prefillOf(req.query);
+        const pre = prefillOf(req.originalUrl);
         if (pre.topic === 'chat-removal') { pre.subject = CHAT_REMOVAL.subject; pre.message = CHAT_REMOVAL.message; }
         const replies = await measuredReplies();
         const back = returnPath(pre);
