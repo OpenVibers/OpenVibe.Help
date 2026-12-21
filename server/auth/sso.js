@@ -28,6 +28,7 @@ const SDK_ACCESS_COOKIE = 'ov_token';
 const SDK_REFRESH_COOKIE = 'ov_refresh';
 
 /** This site's own origins: BASE_URL, and the other hosts this process serves (OpenVibe.Homes for Rent). */
+const { compactTicketPath } = require('../tickets/return-path');
 function ownOrigins(config) {
     const out = new Set();
     for (const u of [config && config.baseUrl, config && config.homes && config.homes.url]) {
@@ -51,7 +52,11 @@ function sanitizeNext(next, config) {
         if (!ownOrigins(config).has(u.origin)) return '/';
         next = `${u.pathname}${u.search}${u.hash}`;
     }
-    if (typeof next !== 'string' || !/^\/(?!\/|\\)/.test(next) || next.length > 500) return '/';
+    // A prefilled ticket return path can carry a percent-encoded 500-character page URL, or the compact
+    // prefill token used when that path would not fit safely in the OAuth next cookie; compact every entry here
+    // before the cookie limit is checked so navbar, noscript and quiet sign-in share the same small return path.
+    if (typeof next === 'string') next = compactTicketPath(next);
+    if (typeof next !== 'string' || !/^\/(?!\/|\\)/.test(next) || next.length > 4096) return '/';
     return next;
 }
 
@@ -180,8 +185,11 @@ function createSso({ config, keys, fetchImpl = globalThis.fetch, now = () => Dat
 
         // The shared navbar's silent sign-in sends the whole page address: turn an absolute URL on one of this
         // site's own origins into its path before the SDK sees it (the SDK would treat another host as another site).
+        // Express routes are case-insensitive and allow a trailing slash, so the same normalized path is checked here.
         r.use((req, _res, next) => {
-            if (req.method === 'GET' && req.path === '/login') {
+            const path = String(req.path || '');
+            const local = (path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path).toLowerCase();
+            if (req.method === 'GET' && local === '/login') {
                 const target = sanitizeNext(req.query.next, config);
                 if (target === '/') delete req.query.next; else req.query.next = target;
             }

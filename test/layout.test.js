@@ -7,6 +7,8 @@
  * shared navbar's sign-in follows the current page through the {path} template.
  */
 const assert = require('assert');
+const vm = require('node:vm');
+const { parseHTML } = require('linkedom');
 const { boot, check, done } = require('./helpers/boot');
 
 const MARKER = /<meta name="ov-boost" content="(help@[0-9A-Za-z._+-]{1,64})">/;
@@ -55,8 +57,48 @@ const BOOST = /<script src="\/shared\/boost\.js\?v=[0-9a-f]{12}" data-main="#mai
         for (const tag of ['<meta property="og:title"', 'data-ov-icon="help"', '/css/app.css?v=', '/shared/theme-loader.js', '/shared/navbar.js', '/shared/footer.js', '<meta name="referrer"']) {
             assert.ok(head.includes(tag), `head has ${tag}`);
         }
-        assert.ok(r.text.includes('id="ov-footer"'), 'the server-rendered footer');
-        assert.ok(r.text.includes('OpenVibeFooter.init(window.__OV_PAGE.footer)'), 'the footer is initialised');
+    });
+
+    await check('Shared hydrates exactly one server-rendered footer with the current Help page', async () => {
+        for (const [path, options] of [['/'], ['/updates', { as: user }]]) {
+            const page = await t.get(path, options);
+            assert.strictEqual(page.status, 200, path);
+            const { window, document } = parseHTML(page.text);
+            const footer = document.querySelector('footer#ov-footer');
+            assert.ok(footer && !footer.hasAttribute('data-ovf-live'), `${path}: a static footer before boot`);
+            assert.strictEqual(document.querySelectorAll('#ov-footer').length, 1, path);
+            const assets = [...document.querySelectorAll('script[src^="/shared/footer.js?"]')];
+            assert.strictEqual(assets.length, 1, `${path}: one Shared footer script`);
+            const asset = await t.get(assets[0].getAttribute('src'));
+            assert.strictEqual(asset.status, 200, path);
+
+            // Run the mounted page's inline boot and actual deferred footer. Unrelated app
+            // runtimes and layout APIs do not participate in this footer contract.
+            const deferred = [];
+            const sandbox = vm.createContext({
+                document, URL, URLSearchParams, location: new URL(path, 'https://openvibe.help'),
+                addEventListener: window.addEventListener.bind(window),
+                setTimeout: (fn, ms) => { if (!ms) deferred.push(fn); },
+                OpenVibeNavbar: { init() {} }, OVWebRuntime: { create: () => ({ boot() {} }) },
+            });
+            sandbox.window = sandbox;
+            for (const script of document.querySelectorAll('script:not([src]):not([type])')) vm.runInContext(script.textContent, sandbox);
+            vm.runInContext(asset.text, sandbox, { filename: 'served /shared/footer.js' });
+            let calls = 0;
+            const init = sandbox.OpenVibeFooter.init;
+            sandbox.OpenVibeFooter.init = (config) => { calls++; return init(config); };
+            document.dispatchEvent(new window.Event('DOMContentLoaded'));
+            window.dispatchEvent(new window.Event('DOMContentLoaded'));
+            for (const boot of deferred) boot();
+
+            assert.strictEqual(calls, 1, `${path}: the page boots the footer once`);
+            assert.strictEqual(document.querySelectorAll('#ov-footer[data-ovf-live]').length, 1, path);
+            assert.strictEqual(document.querySelector('#ov-footer'), footer, `${path}: Shared hydrates the existing footer`);
+            const report = new URL(footer.querySelector('[data-ov-report]').getAttribute('href'));
+            assert.strictEqual(report.pathname, '/tickets/new');
+            assert.strictEqual(report.searchParams.get('site'), 'openvibe.help');
+            assert.strictEqual(report.searchParams.get('page'), `https://openvibe.help${path}`);
+        }
     });
 
     await check('the navbar config uses the {path} login template, not the path baked in', async () => {
