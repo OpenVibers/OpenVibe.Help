@@ -207,6 +207,7 @@ ${raw(foldBlock({
         };
         page(req, res, {
             index: true, cache: PUBLIC_CACHE,
+            styles: ['kit.css'],
             view: { kind: 'page', id: 'sites' },
             title: 'Every OpenVibe site',
             description: `${catalog.sites.length} OpenVibe sites with what each one is, whether it is live yet, and its own questions and answers.`,
