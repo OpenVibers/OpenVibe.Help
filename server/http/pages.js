@@ -85,7 +85,7 @@ const oneGraph = (nodes) => {
 };
 
 function createPageRoutes(ctx) {
-    const { config, s, catalog, search } = ctx;
+    const { config, s, catalog, search, terms } = ctx;
     const r = asyncRouter();
     // The pages' forms are plain POSTs (no JavaScript): urlencoded only, and small — a ticket is text.
     r.use(express.urlencoded({ extended: false, limit: '64kb' }));
@@ -293,7 +293,7 @@ ${textBlock(a.answer)}
     });
 
     // ── One question, one page (SEO title = the question) ────
-    r.get('/a/:site/:slug', (req, res) => {
+    r.get('/a/:site/:slug', async (req, res) => {
         const article = catalog.article(req.params.site, req.params.slug);
         if (!article) return page(req, res, {
             title: 'No such question', crumbs: [{ label: 'Home', href: '/' }, { label: 'Sites', href: '/sites' }, { label: 'Not found' }],
@@ -302,6 +302,14 @@ ${textBlock(a.answer)}
         }, 404);
         const site = catalog.get(article.site);
         const domain = site ? html`<a href="${site.url}" rel="noopener nofollow">${article.site}</a>` : article.site;
+        const answerHtml = render(textBlock(article.answer));
+        let linkedAnswer = { html: answerHtml, mentions: [] };
+        if (terms && typeof terms.matcher === 'function') {
+            const matcher = await terms.matcher().catch(() => null);
+            if (matcher) linkedAnswer = terms.linkHtml(answerHtml, { matcher, self: `${base()}${article.path}`, density: 60 });
+        }
+        const articleLd = seo.jsonLd.article({ headline: article.question, url: `${base()}${article.path}`, description: truncate(article.answer, 160) });
+        if (linkedAnswer.mentions.length) articleLd.mentions = terms.jsonLd(linkedAnswer.mentions);
         page(req, res, {
             index: true, cache: PUBLIC_CACHE, styles: ['kit.css'],
             view: { kind: 'question', id: article.path },
@@ -309,7 +317,7 @@ ${textBlock(a.answer)}
             description: truncate(article.answer, 160),
             crumbs: [{ label: 'Home', href: '/' }, { label: 'Sites', href: '/sites' }, { label: article.siteName, href: `/sites/${article.site}` }, { label: truncate(article.question, 60) }],
             jsonLd: oneGraph([
-                seo.jsonLd.article({ headline: article.question, url: `${base()}${article.path}`, description: truncate(article.answer, 160) }),
+                articleLd,
                 // The answer is the site's own editorial manifest text, so it is not eligible for QAPage (nor a one-item
                 // FAQPage); keep Article and breadcrumbs. The home keeps FAQPage.
                 seo.jsonLd.breadcrumbs([{ name: 'OpenVibe.Help', url: `${base()}/` }, { name: article.siteName, url: `${base()}/sites/${article.site}` }, { name: article.question, url: `${base()}${article.path}` }]),
@@ -317,7 +325,7 @@ ${textBlock(a.answer)}
             body: html`<article class="answer">
 <h1>${article.question}</h1>
 <p class="small muted answer-meta"><a href="/sites/${article.site}">${article.siteName}</a> · ${domain} · ${siteBadge(article.siteState)} · <time datetime="${catalog.generatedAt}" title="When Help last read the site's manifest">checked ${shortDate(catalog.generatedAt)}</time></p>
-${textBlock(article.answer)}
+${raw(linkedAnswer.html)}
 <p class="site-links"><a class="sc-btn" href="/sites/${article.site}">Everything ${article.siteName} answers</a>
 ${site ? html`<a class="sc-btn" href="${site.url}" rel="noopener nofollow">${site.domain}</a><a class="sc-btn" href="${site.updatesUrl}" rel="noopener nofollow">What shipped</a>` : ''}</p>
 ${raw(kit.fold({ id: 'answer-source', title: 'Where this answer comes from', body: render(provenance(article.provenance)) }))}

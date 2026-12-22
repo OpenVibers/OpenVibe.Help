@@ -57,6 +57,7 @@ async function startNetwork({ sandboxAudiences = ['openvibe.events', 'openvibe.m
         grants: new Map(), quotas: new Map(), usage: new Map(), audit: [], codes: new Map(), refresh: new Map(),
         catalog: null, down: false, requests: [], tokenRequests: [], exportTokens: [], exportTtl: 300,
     };
+    let terms = { version: 'test-1', terms: [] };
     let issuer = null;
     let nextUserId = 1;
 
@@ -252,6 +253,7 @@ async function startNetwork({ sandboxAudiences = ['openvibe.events', 'openvibe.m
         if (st.down) return problem(json, 503, 'network.down', 'Network is restarting');
         if (url.pathname === '/api/.well-known/jwks') return json(200, { public_key: publicPem, algorithm: 'RS256' });
         if (url.pathname === '/.well-known/openvibe') return json(200, { name: 'OpenVibe', issuer, contracts: { version: require('openvibe-contracts/package.json').version }, services: [] });
+        if (url.pathname === '/api/v1/terms' && req.method === 'GET') return json(200, terms);
         if (url.pathname === '/api/v1/registry/services') {
             return json(200, { services: [{ id: 'network', name: 'OpenVibe.Network', status: 'stable', domains: ['openvibe.network'], capabilities: [], runtime: { status: 'up', basis: 'ready', checked_at: new Date().toISOString() } }] });
         }
@@ -320,6 +322,7 @@ async function startNetwork({ sandboxAudiences = ['openvibe.events', 'openvibe.m
         setUsage(projectId, body) { st.usage.set(projectId, body); },
         setQuota(projectId, capability, limit, window, unit) { st.quotas.set(`${projectId} ${capability}`, { project_id: projectId, capability, limit, window, unit, updated_at: new Date().toISOString() }); },
         setCatalog(list) { st.catalog = list; },
+        setTerms(next) { terms = next; },
         setDown(v) { st.down = v; },
         mintApp: (appId, audience, cap, extra = {}) => { const a = st.apps.get(appId); const now = Math.floor(Date.now() / 1000); return serviceAuth.signServiceToken({ iss: issuer, sub: `app:${a.id}`, actor_type: 'app', aud: [audience], cap, ns: [a.project_id], project_id: a.project_id, env: a.environment, iat: now, exp: now + 300, jti: `tok_${crypto.randomBytes(8).toString('hex')}`, ...extra }, privatePem); },
         close: srv.close,
