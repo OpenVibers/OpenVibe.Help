@@ -62,6 +62,33 @@ const FIXTURE = (() => {
         assert.ok(hits[0].snippet.length > 0 && hits[0].snippet.length <= 240);
     });
 
+    await check('account words: "passwords", "login", "log in" and "locked out" find the password answer', () => {
+        assert.deepStrictEqual(termList("can't log in"), ['login'], '"log in" is one word, so "log" never matches "blog"');
+        assert.deepStrictEqual(termList('locked out'), ['lockout'], '"locked out" is one word, so "out" never matches "router"');
+        const account = { question: 'How do I reset my password?', answer: 'On the sign-in page press Forgot password.', siteText: '' };
+        const blog = { question: 'Can anyone have a blog here?', answer: 'Yes, and the blog comes out on a router-free address.', siteText: '' };
+        for (const q of ['passwords', 'pw', 'login', 'log in', "can't log in", 'locked out', 'forgot']) {
+            assert.ok(scoreArticle(account, q) > 0, `"${q}" does not find the password answer`);
+            assert.ok(scoreArticle(account, q) > scoreArticle(blog, q), `"${q}" ranks a blog answer above the password answer`);
+        }
+        const catalog = createCatalog({ now: () => clock });
+        const reset = catalog.articles.find((a) => a.site === 'openvibe.network' && /password/i.test(a.question));
+        assert.ok(reset, 'the pinned Contracts have no password question on openvibe.network');
+        for (const q of ['password', 'passwords', 'forgot my pw', 'login', "can't log in", 'locked out of my account']) {
+            const hits = searchArticles(catalog, q, { limit: 5 });
+            assert.ok(hits.length, `"${q}" found nothing`);
+            assert.strictEqual(hits[0].article.path, reset.path, `"${q}" ranks ${hits[0].article.path} first`);
+        }
+    });
+
+    await check('/search?q=passwords links the password answer and marks the word it matched', async () => {
+        const r = await t.get('/search?q=passwords');
+        assert.strictEqual(r.status, 200);
+        assert.ok(!r.text.includes('No article matches'), 'the page found no article for "passwords"');
+        assert.ok(r.text.includes('/a/openvibe.network/how-do-i-reset-my-password'), 'no link to the password answer');
+        assert.ok(/<mark>password<\/mark>/i.test(r.text), 'the matched word is not marked');
+    });
+
     await check('/search?q= shows both sections: the help articles and, through the stand-in, OpenVibe.Search', async () => {
         search.requests.length = 0;
         const r = await t.get('/search?q=agent');

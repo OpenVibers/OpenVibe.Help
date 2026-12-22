@@ -5,7 +5,8 @@
  *
  *   searchArticles(catalog, q)   the help centre's own articles — a small, explainable score over the question,
  *                                the answer and the site's own text (name, one line, keywords). No index, no
- *                                stemming, no ranking claim: the same query always answers the same order.
+ *                                stemming (only a fixed list of account words: "login" finds "sign in", "pw"
+ *                                finds "password"), no ranking claim: the same query always answers the same order.
  *   createNetworkSearch(...)     OpenVibe.Search's public API (GET {HELP_SEARCH_URL}/api/v1/search?q=&limit=),
  *                                the network's own index of streams, clips, pastes, posts and wiki pages.
  *
@@ -22,7 +23,39 @@ function norm(text) {
 
 const STOP = new Set(['the', 'a', 'an', 'to', 'of', 'in', 'on', 'and', 'or', 'is', 'it', 'for', 'with', 'my', 'your', 'you', 'do', 'does', 'can', 'i', 'we', 'at', 'by', 'from', 'that', 'this', 'be', 'as', 'if']);
 const isTerm = (t) => t.length >= 2 && !STOP.has(t);
-const termList = (q) => [...new Set((norm(q).match(/[a-z0-9]+/g) || []).filter(isTerm))];
+
+/**
+ * Account trouble, in the words people type for it. "log in" and "locked out" are two words whose halves ("log",
+ * "out") match unrelated answers (blog, router), so each such phrase becomes one word before the query is split.
+ */
+const ACCOUNT_PHRASES = [
+    [/\blog(?:ged|ging)?[\s-]*(?:in|on)\b/g, 'login'],
+    [/\bsign(?:ed|ing)?[\s-]+(?:in|on)\b/g, 'signin'],
+    [/\block(?:ed)?[\s-]*out\b/g, 'lockout'],
+];
+/**
+ * The words the account answers use for each of those query words: a query word also matches its row, and counts
+ * once wherever any of them is found. Small and fixed on purpose, so a surprising hit can be traced to one line.
+ */
+const ACCOUNT_WORDS = (() => {
+    const signIn = ['sign in', 'sign-in', 'signin', 'log in', 'login'];
+    const rows = [
+        [['password', 'passwords', 'passcode', 'passphrase', 'pw', 'pwd'], ['password']],
+        // Trouble signing in is most often a password: the reset answer counts for it too.
+        [['signin', 'login', 'logon', 'signon'], [...signIn, 'password']],
+        [['lockout'], [...signIn, 'password', 'recovery code']],
+        [['forgot', 'forgotten'], ['forgot', 'reset']],
+    ];
+    const map = new Map();
+    for (const [typed, found] of rows) for (const t of typed) map.set(t, found);
+    return map;
+})();
+const rewrite = (text) => ACCOUNT_PHRASES.reduce((s, [re, word]) => s.replace(re, word), norm(text));
+const termList = (q) => [...new Set((rewrite(q).match(/[a-z0-9]+/g) || []).filter(isTerm))];
+/** A query term and the words that count as it (itself first). */
+const wordsFor = (t) => [...new Set([t, ...(ACCOUNT_WORDS.get(t) || [])])];
+/** Every word a query can match, for snippets and highlights. */
+const matchWords = (q) => [...new Set(termList(q).flatMap(wordsFor))];
 const phraseOf = (q) => norm(q).replace(/\s+/g, ' ').trim();
 
 /** The site's own words, as one haystack: what /sites shows of it. */
@@ -47,9 +80,11 @@ function scoreArticle(article, q) {
     }
     let inQuestion = 0;
     for (const t of terms) {
-        if (question.includes(t)) { score += 3; inQuestion++; }
-        if (answer.includes(t)) score += 2;
-        if (site.includes(t)) score += 1;
+        const words = wordsFor(t);
+        const has = (hay) => words.some((w) => hay.includes(w));
+        if (has(question)) { score += 3; inQuestion++; }
+        if (has(answer)) score += 2;
+        if (has(site)) score += 1;
     }
     // Every term in the question itself: this is the question they meant to ask.
     if (inQuestion === terms.length && terms.length > 1) score += 4;
@@ -74,7 +109,7 @@ function snippetOf(text, terms, max = 220) {
 
 /** Rank the catalog's articles for `q` (an empty query ranks nothing). */
 function searchArticles(catalog, q, { limit = 20 } = {}) {
-    const terms = termList(q);
+    const terms = matchWords(q);
     if (!terms.length) return [];
     const out = [];
     for (const article of catalog.articles) {
@@ -93,7 +128,7 @@ function searchArticles(catalog, q, { limit = 20 } = {}) {
 
 /** Wrap the query's terms in <mark> — the text is matched raw and escaped piece by piece, never concatenated. */
 function markTerms(text, q) {
-    const terms = termList(q).sort((a, b) => b.length - a.length);
+    const terms = matchWords(q).sort((a, b) => b.length - a.length);
     if (!terms.length) return html`${text}`;
     const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
     const parts = String(text == null ? '' : text).split(re);
