@@ -171,6 +171,9 @@ mark { background: var(--warning, #f59e0b); color: #10151f; border-radius: 3px; 
   .hp-fold-block > .sc-sec { margin: 0; padding: 0 18px 18px; }
 }
 
+/* A kit fold's arrow has no size of its own: 20 px here, so it never fills its panel without kit.css. */
+.ovk-fold > summary > svg.ovk-i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+
 /* A sign-in prompt: the sentence, then the button under it (2026-11-01). */
 .notice.signin-prompt { display: grid; gap: 12px; justify-items: start; }
 .notice.signin-prompt p { margin: 0; }
