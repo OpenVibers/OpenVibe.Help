@@ -42,6 +42,12 @@ const SITE_STATE_TEXT = { live: 'live', coming: 'coming' };
 
 /** Plain text exactly as it was typed: escaped by the template, line breaks kept by the stylesheet. */
 const textBlock = (t) => html`<p class="txt">${t}</p>`;
+/**
+ * Whether a site's page already shows its one line. The line is what the site list, the home cards, the API's `what`
+ * and llms.txt say the site does; a service site's own `what` is often in neither its tagline nor its description,
+ * so the page someone opened from that line used to leave it out (openvibe.live, 12-21).
+ */
+const shownWhat = (site) => !site.oneLine || `${site.tagline || ''}\n${site.description || ''}`.includes(site.oneLine);
 const truncate = (s, n) => (String(s == null ? '' : s).length > n ? `${String(s).slice(0, n - 1).trimEnd()}…` : String(s == null ? '' : s));
 
 // Stated where the answers and the sites are listed: there is no ad or promoted slot in either (outcome 5). It is a
@@ -263,6 +269,7 @@ ${group('coming', 'Coming', 'Registered in the catalog, not serving yet, or serv
             ],
             body: html`<h1>${site.name} ${siteBadge(site.state)}</h1>
 ${site.tagline ? html`<p class="sc-lede">${site.tagline}</p>` : ''}
+${shownWhat(site) ? '' : textBlock(site.oneLine)}
 ${site.description ? textBlock(site.description) : ''}
 ${site.state === 'live'
         ? html`<p class="site-links"><a class="sc-btn sc-primary" href="${site.url}" rel="noopener nofollow">Open ${site.domain}</a>
