@@ -8,7 +8,7 @@
 const assert = require('assert');
 const { boot, check, done } = require('./helpers/boot');
 const { startSearch } = require('./helpers/search-provider');
-const { searchArticles, scoreArticle, termList } = require('../server/search');
+const { searchArticles, scoreArticle, termList, markTerms } = require('../server/search');
 const { createCatalog } = require('../server/catalog');
 
 /** A tiny catalog with known overlaps, for the scoring rules themselves. */
@@ -60,6 +60,72 @@ const FIXTURE = (() => {
         assert.ok(hits.length > 0, 'no hits for a real question');
         assert.match(hits[0].article.question, /control/i);
         assert.ok(hits[0].snippet.length > 0 && hits[0].snippet.length <= 240);
+    });
+
+    await check('account words: "passwords", "login", "log in" and "locked out" find the password answer', () => {
+        assert.deepStrictEqual(termList("can't log in"), ['login'], '"log in" is one word, so "log" never matches "blog"');
+        assert.deepStrictEqual(termList('locked out'), ['lockout'], '"locked out" is one word, so "out" never matches "router"');
+        const account = { question: 'How do I reset my password?', answer: 'On the sign-in page press Forgot password.', siteText: '' };
+        const blog = { question: 'Can anyone have a blog here?', answer: 'Yes, and the blog comes out on a router-free address.', siteText: '' };
+        for (const q of ['passwords', 'pw', 'login', 'log in', "can't log in", 'locked out', 'forgot']) {
+            assert.ok(scoreArticle(account, q) > 0, `"${q}" does not find the password answer`);
+            assert.ok(scoreArticle(account, q) > scoreArticle(blog, q), `"${q}" ranks a blog answer above the password answer`);
+        }
+        const catalog = createCatalog({ now: () => clock });
+        const reset = catalog.articles.find((a) => a.site === 'openvibe.network' && /password/i.test(a.question));
+        assert.ok(reset, 'the pinned Contracts have no password question on openvibe.network');
+        for (const q of ['password', 'passwords', 'forgot my pw', 'login', "can't log in", 'locked out of my account']) {
+            const hits = searchArticles(catalog, q, { limit: 5 });
+            assert.ok(hits.length, `"${q}" found nothing`);
+            assert.strictEqual(hits[0].article.path, reset.path, `"${q}" ranks ${hits[0].article.path} first`);
+        }
+    });
+
+    await check('/search?q=passwords links the password answer and marks the word it matched', async () => {
+        const r = await t.get('/search?q=passwords');
+        assert.strictEqual(r.status, 200);
+        assert.ok(!r.text.includes('No article matches'), 'the page found no article for "passwords"');
+        assert.ok(r.text.includes('/a/openvibe.network/how-do-i-reset-my-password'), 'no link to the password answer');
+        assert.ok(/<mark>password<\/mark>/i.test(r.text), 'the matched word is not marked');
+    });
+
+    await check('account-intent-and-spans: an answer that says "locked out" ranks first, marked whole, in the page and the JSON alike', async () => {
+        const locked = {
+            site: 'openvibe.network', siteName: 'OpenVibe.Network', siteState: 'live', siteUrl: 'https://openvibe.network',
+            slug: 'why-is-my-account-temporarily-locked-out', question: 'Why is my account temporarily locked out?',
+            answer: 'After too many wrong tries we pause it for 15 minutes. Wait, then try again.',
+            path: '/a/openvibe.network/why-is-my-account-temporarily-locked-out', anchor: 'locked', provenance: null,
+        };
+        const reset = { question: 'How do I reset my password?', answer: 'On the sign-in page press Forgot password. If you sign in with a linked account such as Google, use that instead.', siteText: '' };
+        for (const q of ['locked out', 'account locked out', 'my account is locked out', 'temporarily locked-out account', 'account temporarily locked out']) {
+            assert.ok(scoreArticle({ ...locked, siteText: '' }, q) > scoreArticle(reset, q), `"${q}" ranks the password answer above the one that says "locked out"`);
+        }
+        assert.strictEqual(String(markTerms(locked.question, 'temporarily locked-out account')),
+            'Why is my <mark>account</mark> <mark>temporarily</mark> <mark>locked out</mark>?', 'the phrase is not marked whole');
+        const articles = t.ctx.catalog.articles;
+        articles.push(locked);
+        try {
+            const q = 'account locked out';
+            const api = (await t.get(`/api/v1/articles?q=${encodeURIComponent(q)}`)).json();
+            assert.strictEqual(api.articles[0].url, locked.path, `the JSON ranks ${api.articles[0].url} first`);
+            const page = await t.get(`/search?q=${encodeURIComponent(q)}`);
+            const order = [...page.text.matchAll(/<li><a href="([^"]+)" data-ov-view="help:question:/g)].map((m) => m[1]);
+            assert.deepStrictEqual(order, api.articles.slice(0, order.length).map((a) => a.url), 'the page and the JSON rank differently');
+            assert.ok(page.text.includes('<mark>locked out</mark>'), 'the page does not mark "locked out" whole');
+        } finally { articles.splice(articles.indexOf(locked), 1); }
+    });
+
+    await check('full-token-highlights: "signing in" is marked whole, and an account word never matches inside another word', () => {
+        assert.deepStrictEqual(termList('signing in'), ['signin']);
+        assert.strictEqual(String(markTerms('After too many tries, signing in pauses.', 'signing in')), 'After too many tries, <mark>signing in</mark> pauses.');
+        assert.strictEqual(String(markTerms('Log-on, logged in, Sign-in.', 'login')), '<mark>Log-on</mark>, <mark>logged in</mark>, <mark>Sign-in</mark>.');
+        const unrelated = { question: 'Can I install the PWA?', answer: 'Yes, then preset the theme and design on a blog.', siteText: '' };
+        for (const q of ['forgot pw', 'pwd', 'signing in', 'log in', 'locked out']) {
+            assert.strictEqual(scoreArticle(unrelated, q), 0, `"${q}" matches part of an unrelated word`);
+            assert.ok(!String(markTerms(`${unrelated.question} ${unrelated.answer}`, q)).includes('<mark>'), `"${q}" marks part of an unrelated word`);
+        }
+        assert.strictEqual(String(markTerms('Use your recovery codes.', 'locked out')), 'Use your <mark>recovery codes</mark>.');
+        assert.ok(scoreArticle({ question: 'Can I go live?', answer: 'Yes, as a livestream.', siteText: '' }, 'stream') > 0, 'an ordinary word stopped matching inside a longer one');
     });
 
     await check('/search?q= shows both sections: the help articles and, through the stand-in, OpenVibe.Search', async () => {

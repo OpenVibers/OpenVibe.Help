@@ -5,7 +5,8 @@
  *
  *   searchArticles(catalog, q)   the help centre's own articles — a small, explainable score over the question,
  *                                the answer and the site's own text (name, one line, keywords). No index, no
- *                                stemming, no ranking claim: the same query always answers the same order.
+ *                                stemming (only a fixed list of account words: "login" finds "sign in", "pw"
+ *                                finds "password"), no ranking claim: the same query always answers the same order.
  *   createNetworkSearch(...)     OpenVibe.Search's public API (GET {HELP_SEARCH_URL}/api/v1/search?q=&limit=),
  *                                the network's own index of streams, clips, pastes, posts and wiki pages.
  *
@@ -22,7 +23,60 @@ function norm(text) {
 
 const STOP = new Set(['the', 'a', 'an', 'to', 'of', 'in', 'on', 'and', 'or', 'is', 'it', 'for', 'with', 'my', 'your', 'you', 'do', 'does', 'can', 'i', 'we', 'at', 'by', 'from', 'that', 'this', 'be', 'as', 'if']);
 const isTerm = (t) => t.length >= 2 && !STOP.has(t);
-const termList = (q) => [...new Set((norm(q).match(/[a-z0-9]+/g) || []).filter(isTerm))];
+
+/**
+ * Account trouble, in the words people type for it. "log in" and "locked out" are two words whose halves ("log",
+ * "out") match unrelated answers (blog, router), so each such phrase becomes one word before the query is split.
+ * The same patterns find that word in an answer however it is written there ("locked out", "signing in", "log-on"),
+ * so the answer that says it outright is found, and its whole phrase is marked.
+ */
+const PHRASE_FORMS = {
+    login: 'log(?:ged|ging)?[\\s-]*(?:in|on)',
+    signin: 'sign(?:ed|ing)?[\\s-]*(?:in|on)',
+    lockout: 'lock(?:ed)?[\\s-]*out',
+};
+const ACCOUNT_PHRASES = [
+    [/\blog(?:ged|ging)?[\s-]*(?:in|on)\b/g, 'login'],
+    [/\bsign(?:ed|ing)?[\s-]+(?:in|on)\b/g, 'signin'],
+    [/\block(?:ed)?[\s-]*out\b/g, 'lockout'],
+];
+/**
+ * The words the account answers use for each of those query words: a query word also matches its row, and counts
+ * once wherever any of them is found. Small and fixed on purpose, so a surprising hit can be traced to one line.
+ * A row's word matches only as a whole word ("reset" is not "preset").
+ */
+const ACCOUNT_WORDS = (() => {
+    const rows = [
+        [['password', 'passwords', 'passcode', 'passphrase', 'pw', 'pwd'], ['password', 'passwords']],
+        // Trouble signing in is most often a password: the reset answer counts for it too.
+        [['signin', 'login', 'logon', 'signon'], ['signin', 'login', 'password']],
+        [['lockout'], ['signin', 'login', 'password', 'recovery code', 'recovery codes']],
+        [['forgot', 'forgotten'], ['forgot', 'forgotten', 'reset']],
+    ];
+    const map = new Map();
+    for (const [typed, found] of rows) for (const t of typed) map.set(t, found);
+    return map;
+})();
+const rewrite = (text) => ACCOUNT_PHRASES.reduce((s, [re, word]) => s.replace(re, word), norm(text));
+const termList = (q) => [...new Set((rewrite(q).match(/[a-z0-9]+/g) || []).filter(isTerm))];
+const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** A whole word: no letter or digit just before or after it. */
+const whole = (src) => `(?<![a-z0-9])(?:${src})(?![a-z0-9])`;
+/**
+ * What finds `word` in a text: a phrase word in any of its written forms, an account word (typed or from a row) as
+ * a whole word ("pw" is not "PWA"), and any other word the person typed anywhere, as before ("stream" still finds
+ * "livestream").
+ */
+function formOf(word, typed) {
+    if (PHRASE_FORMS[word]) return whole(PHRASE_FORMS[word]);
+    const src = word.split(' ').map(escapeRe).join('[\\s-]+');
+    return typed && !ACCOUNT_WORDS.has(word) ? src : whole(src);
+}
+/** The patterns that count as one query term: the typed word itself, then the other words of its row. */
+const formsFor = (t) => [...new Set([formOf(t, true), ...(ACCOUNT_WORDS.get(t) || []).map((w) => formOf(w, false))])];
+const matchersFor = (t) => formsFor(t).map((src) => new RegExp(src, 'i'));
+/** Every pattern a query can match, for snippets and highlights. */
+const matchForms = (q) => [...new Set(termList(q).flatMap(formsFor))];
 const phraseOf = (q) => norm(q).replace(/\s+/g, ' ').trim();
 
 /** The site's own words, as one haystack: what /sites shows of it. */
@@ -47,9 +101,11 @@ function scoreArticle(article, q) {
     }
     let inQuestion = 0;
     for (const t of terms) {
-        if (question.includes(t)) { score += 3; inQuestion++; }
-        if (answer.includes(t)) score += 2;
-        if (site.includes(t)) score += 1;
+        const words = matchersFor(t);
+        const has = (hay) => words.some((re) => re.test(hay));
+        if (has(question)) { score += 3; inQuestion++; }
+        if (has(answer)) score += 2;
+        if (has(site)) score += 1;
     }
     // Every term in the question itself: this is the question they meant to ask.
     if (inQuestion === terms.length && terms.length > 1) score += 4;
@@ -60,12 +116,12 @@ function scoreArticle(article, q) {
  * The best window of `text` around the first term, for the result list. Plain text: the page escapes it, and
  * highlights with `markTerms` (which escapes too).
  */
-function snippetOf(text, terms, max = 220) {
+function snippetOf(text, forms, max = 220) {
     const s = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
     if (s.length <= max) return s;
     const hay = norm(s);
     let at = -1;
-    for (const t of terms) { const i = hay.indexOf(t); if (i !== -1 && (at === -1 || i < at)) at = i; }
+    for (const src of forms) { const i = hay.search(new RegExp(src, 'i')); if (i !== -1 && (at === -1 || i < at)) at = i; }
     if (at === -1) return `${s.slice(0, max - 1).replace(/[\s,;:.]$/, '')}…`;
     const start = Math.max(0, at - Math.floor(max / 3));
     const end = Math.min(s.length, start + max);
@@ -74,15 +130,15 @@ function snippetOf(text, terms, max = 220) {
 
 /** Rank the catalog's articles for `q` (an empty query ranks nothing). */
 function searchArticles(catalog, q, { limit = 20 } = {}) {
-    const terms = termList(q);
-    if (!terms.length) return [];
+    const forms = matchForms(q);
+    if (!forms.length) return [];
     const out = [];
     for (const article of catalog.articles) {
         const site = catalog.byId.get(article.site);
         const withSite = site ? { ...article, siteText: siteText(site) } : article;
         const score = scoreArticle(withSite, q);
         if (score <= 0) continue;
-        out.push({ article, score, snippet: snippetOf(article.answer, terms) });
+        out.push({ article, score, snippet: snippetOf(article.answer, forms) });
     }
     return out
         .sort((a, b) => (b.score - a.score)
@@ -91,11 +147,14 @@ function searchArticles(catalog, q, { limit = 20 } = {}) {
         .slice(0, limit);
 }
 
-/** Wrap the query's terms in <mark> — the text is matched raw and escaped piece by piece, never concatenated. */
+/**
+ * Wrap the query's terms in <mark> — the text is matched raw and escaped piece by piece, never concatenated. A
+ * phrase is marked whole ("locked out", "signing in"), and a row's word only where it is a whole word.
+ */
 function markTerms(text, q) {
-    const terms = termList(q).sort((a, b) => b.length - a.length);
-    if (!terms.length) return html`${text}`;
-    const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi');
+    const forms = matchForms(q).sort((a, b) => b.length - a.length);
+    if (!forms.length) return html`${text}`;
+    const re = new RegExp(`(${forms.join('|')})`, 'gi');
     const parts = String(text == null ? '' : text).split(re);
     return html`${parts.map((p, i) => (i % 2 ? html`<mark>${p}</mark>` : p))}`;
 }
