@@ -11,9 +11,11 @@
  *
  * help_tickets.safety_report records what happened, and nothing else is read as "sent":
  *   pending      the ticket is saved and the report is on its way (a crash mid-send leaves it here)
- *   sent         Network answered 201 or 200 with a site report about this site
- *   not_sent     Network refused it, the token was missing, or the session became someone else's
- *   unconfirmed  no answer in time, a 5xx, or a broken connection: it may or may not have arrived
+ *   sent         Network answered 201 or 200 with this ticket's own site report (its help_ticket is this ticket)
+ *   not_sent     Network refused it, the token was missing, the session became someone else's, or Network kept an
+ *                earlier open report of the person's about the site instead (one per person and site)
+ *   unconfirmed  no answer in time (the body included), a 5xx, a broken connection, or a 2xx whose body could not be
+ *                read: it may or may not have arrived
  */
 
 const { pageLink } = require('./tickets');
@@ -31,11 +33,29 @@ const LABEL = new Map(REASONS);
 // Network keeps at most 2000 characters of detail and takes a body of at most 16 kB.
 const DETAIL_MAX = 2000;
 const STATES = ['pending', 'sent', 'not_sent', 'unconfirmed'];
+// Network's cleanPageUrl refuses the whole filing over a page with a control character or of more than 500 characters.
+const PAGE_MAX = 500;
+const CONTROL = /[\u0000-\u001f\u007f]/;
+
+/**
+ * The page as Network takes it, or null. Help keeps a tab or line break in page_url (tickets.cleanText), and the URL
+ * parser drops those, so such a page goes as its parsed address; one that still does not fit is left out.
+ */
+function networkPage(pageUrl) {
+    const href = pageLink(pageUrl);
+    if (!href) return null;
+    const typed = String(pageUrl).trim();
+    if (!CONTROL.test(typed) && typed.length <= PAGE_MAX) return typed;
+    return !CONTROL.test(href) && href.length <= PAGE_MAX ? href : null;
+}
 
 /** What the person said: no safety topic ({ reason: null }), a known reason with a site, or a problem. */
 function validate({ reason, site }, { enabled }) {
+    if (!enabled) return { ok: true, reason: null };
+    // Text only: String() on a posted object ({"toString":1}) threw, and an array read as its first item.
+    if (reason != null && typeof reason !== 'string') return { ok: false, code: 'ticket.invalid', detail: 'safety_reason: text, one of the reasons or empty' };
     const r = String(reason == null ? '' : reason).trim().toLowerCase();
-    if (!enabled || !r) return { ok: true, reason: null };
+    if (!r) return { ok: true, reason: null };
     if (!LABEL.has(r)) return { ok: false, code: 'ticket.invalid', detail: `safety_reason: one of ${REASONS.map(([k]) => k).join(', ')}, or leave it empty` };
     if (!site) return { ok: false, code: 'ticket.invalid', detail: 'site: a safety report is about one OpenVibe site, so pick the site where it happened' };
     return { ok: true, reason: r };
@@ -50,13 +70,12 @@ function createSafetyReports({ config, fetchImpl = globalThis.fetch, log = conso
     /** One POST as the person. Throws Unauthorized on 401 so the caller may refresh the session once. */
     async function post(token, row, { reason, body }) {
         if (!token) return 'not_sent';
-        const page = pageLink(row.page_url);
         let res;
         try {
             res = await fetchImpl(url, {
                 method: 'POST',
                 headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json' },
-                body: JSON.stringify({ site: row.site, reason, detail: String(body || '').slice(0, DETAIL_MAX), page_url: page ? row.page_url : null, help_ticket: row.id }),
+                body: JSON.stringify({ site: row.site, reason, detail: String(body || '').slice(0, DETAIL_MAX), page_url: networkPage(row.page_url), help_ticket: row.id }),
                 signal: AbortSignal.timeout(timeoutMs),
             });
         } catch (err) {
@@ -64,10 +83,21 @@ function createSafetyReports({ config, fetchImpl = globalThis.fetch, log = conso
             return 'unconfirmed';
         }
         if (res.status === 401) throw new Unauthorized();
+        const ok = res.status === 201 || res.status === 200;
         let out = null;
-        try { out = await res.json(); } catch { out = null; }
+        try {
+            out = await res.json();
+        } catch (err) {
+            // Network files before it answers 2xx: a body that timed out or broke leaves it unknown, not refused.
+            if (ok) {
+                log.warn(`[safety] report for ${row.id} unconfirmed: Network answered ${res.status} but ${err && err.name === 'TimeoutError' ? 'its body came too late' : 'its body could not be read'}`);
+                return 'unconfirmed';
+            }
+        }
         const report = out && out.report;
-        if ((res.status === 201 || res.status === 200) && report && report.kind === 'site' && report.site === row.site) return 'sent';
+        // 200 is also Network's "you already have an open report about this site": that one is kept, and this ticket's
+        // reason, words and page are not, so only the report that names this ticket counts as sent.
+        if (ok && report && report.kind === 'site' && report.site === row.site && report.help_ticket === row.id) return 'sent';
         log.warn(`[safety] report for ${row.id} ${res.status >= 500 ? 'unconfirmed' : 'not sent'}: Network answered ${res.status}`);
         return res.status >= 500 ? 'unconfirmed' : 'not_sent';
     }

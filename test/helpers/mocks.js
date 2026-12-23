@@ -308,7 +308,18 @@ async function startNetwork({ sandboxAudiences = ['openvibe.events', 'openvibe.m
             if (!u) return problem(json, 401, 'auth.required', 'send Authorization: Bearer <Network access token>');
             const body = JSON.parse(raw.toString('utf8') || '{}');
             const answer = st.reportAnswer ? await st.reportAnswer(body, u) : null;
+            // { status, held }: the status line and headers now, the body only once `held` settles (a stalled body).
+            if (answer && answer.held) {
+                res.writeHead(answer.status, { 'Content-Type': 'application/json' });
+                res.flushHeaders();
+                await answer.held;
+                return res.end(JSON.stringify(answer.body || {}));
+            }
             if (answer) return json(answer.status, answer.body || {});
+            // Network's cleanPageUrl (server/identity/user-reports.js): a control character anywhere refuses the filing.
+            if (body.page_url != null && (typeof body.page_url !== 'string' || /[\u0000-\u001f\u007f]/.test(body.page_url) || body.page_url.trim().length > 500)) {
+                return problem(json, 400, 'user_reports.page_url', 'page_url must be an http(s) address of at most 500 characters');
+            }
             st.reports.push({ by: u.subject, body, bytes: raw.length });
             return json(201, { created: true, report: { id: st.reports.length, kind: 'site', reporter: u.subject, target: null, site: body.site, page_url: body.page_url || null, help_ticket: body.help_ticket || null, reason: body.reason, detail: body.detail || '', status: 'open' } });
         }

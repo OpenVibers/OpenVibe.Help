@@ -135,6 +135,66 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
         t.network.setReportAnswer(null);
     });
 
+    await check('a page with a tab or line break in it (Help keeps those) does not make Network refuse the whole report', async () => {
+        const before = t.network.state.reports.length;
+        const { row, page } = await openByForm({ ...FORM, page_url: 'https://openvibe.live/\nwatch/42' });
+        assert.strictEqual(row.safety_report, 'sent', 'filed, not refused over the page');
+        assert.strictEqual(t.network.state.reports.length, before + 1);
+        assert.ok(!/[\u0000-\u001f\u007f]/.test(String(t.network.state.reports[before].body.page_url || '')), 'no control character sent');
+        assert.ok(page.text.includes('Sent to the people who review safety reports.'), page.text);
+    });
+
+    await check('Network said 201 but its body never came in time: unconfirmed, not "not sent"', async () => {
+        let release;
+        const held = new Promise((r) => { release = r; });
+        t.network.setReportAnswer((body) => ({ status: 201, held, body: { created: true, report: { kind: 'site', site: body.site, help_ticket: body.help_ticket } } }));
+        try {
+            const { id, row, page } = await openByForm(FORM);
+            assert.strictEqual(row.safety_report, 'unconfirmed', 'a filing Network accepted is never shown as not sent');
+            assert.ok(page.text.includes('We could not confirm it reached the safety review'), page.text);
+            release();
+            assert.strictEqual((await rowOf(id)).safety_report, 'unconfirmed');
+        } finally { release(); t.network.setReportAnswer(null); }
+    });
+
+    await check('Network kept an earlier open report about the site (200): this ticket is not shown as sent', async () => {
+        const earlier = await openByForm(FORM);
+        assert.strictEqual(earlier.row.safety_report, 'sent');
+        // Network's fileAboutSite: one open report per person and site; a second filing gets the open one back, 200.
+        t.network.setReportAnswer((body) => ({ status: 200, body: { created: false, report: { kind: 'site', site: body.site, help_ticket: earlier.id, reason: 'harassment', status: 'open' } } }));
+        try {
+            const { row, page } = await openByForm({ ...FORM, safety_reason: 'scam', message: 'A different person is selling fake tickets.' });
+            assert.strictEqual(row.safety_report, 'not_sent', 'Network kept the earlier report, not this ticket\'s reason and words');
+            assert.ok(!page.text.includes('Sent to the people who review'), page.text);
+            // The same ticket answered 200 (its own open report) is sent.
+            t.network.setReportAnswer((body) => ({ status: 200, body: { created: false, report: { kind: 'site', site: body.site, help_ticket: body.help_ticket } } }));
+            assert.strictEqual((await openByForm(FORM)).row.safety_report, 'sent');
+        } finally { t.network.setReportAnswer(null); }
+    });
+
+    await check('a safety_reason that is not text is a 422, not an internal error or its first item', async () => {
+        const before = t.network.state.reports.length;
+        for (const reason of [{ toString: 1 }, ['spam'], 7]) {
+            const r = await t.get('/api/v1/tickets', { as: kim, json: { ...FORM, subject: 'Not text', safety_reason: reason }, headers: SAME });
+            assert.strictEqual(r.status, 422, `${JSON.stringify(reason)}: ${r.text}`);
+            assert.strictEqual(r.json().code, 'ticket.invalid');
+        }
+        assert.strictEqual(t.network.state.reports.length, before, 'nothing sent');
+        assert.strictEqual(Number((await t.ctx.s.db.maybe('SELECT count(*) AS n FROM help_tickets WHERE subject = $1', ['Not text'])).n), 0, 'nothing saved');
+    });
+
+    await check('the ticket erased while its report was on the way (account deleted): the API says 404, not 500', async () => {
+        t.network.setReportAnswer(async (body) => {
+            await t.ctx.s.db.query('DELETE FROM help_tickets WHERE id = $1', [body.help_ticket]);
+            return null;
+        });
+        try {
+            const r = await t.get('/api/v1/tickets', { as: kim, json: { ...FORM }, headers: SAME });
+            assert.strictEqual(r.status, 404, r.text);
+            assert.strictEqual(r.json().code, 'ticket.not_found');
+        } finally { t.network.setReportAnswer(null); }
+    });
+
     await check('the API does the same, with the Bearer token or the session', async () => {
         const before = t.network.state.reports.length;
         const bearer = await t.get('/api/v1/tickets', { bearer: t.network.userToken(lee), json: { ...FORM, safety_reason: 'scam' } });

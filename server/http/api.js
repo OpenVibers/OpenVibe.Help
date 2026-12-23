@@ -166,6 +166,8 @@ function createApi(ctx) {
                     : req.principal.requester),
             });
             row = await store.get(s, row.id);
+            // Erased while it was being sent (the person's account was deleted): gone, not an internal error.
+            if (!row) return problem(req, res, 404, 'ticket.not_found', 'This ticket no longer exists.');
         }
         res.set('Location', `/api/v1/tickets/${row.id}`);
         return res.status(201).json(tickets.toWire(row));
