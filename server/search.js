@@ -29,16 +29,24 @@ const isTerm = (t) => t.length >= 2 && !STOP.has(t);
  * "out") match unrelated answers (blog, router), so each such phrase becomes one word before the query is split.
  * The same patterns find that word in an answer however it is written there ("locked out", "signing in", "log-on"),
  * so the answer that says it outright is found, and its whole phrase is marked.
+ *
+ * "change my password", "new password" and "password reset" are one word too: alone, "change" and "new" match any
+ * answer about a plan change or new jobs, which then tied with (or beat) the password answer.
  */
+const PW_VERB = '(?:chang(?:e|es|ed|ing)|updat(?:e|es|ed|ing)|new|set(?:ting)?|reset(?:ting)?)';
+const PW_WORD = '(?:passwords?|passcodes?|pwd?)';
+const PW_CHANGE = `${PW_VERB}[\\s-]+(?:(?:my|your|a|the|new)[\\s-]+)*${PW_WORD}|${PW_WORD}[\\s-]+${PW_VERB}`;
 const PHRASE_FORMS = {
     login: 'log(?:ged|ging)?[\\s-]*(?:in|on)',
     signin: 'sign(?:ed|ing)?[\\s-]*(?:in|on)',
     lockout: 'lock(?:ed)?[\\s-]*out',
+    passwordchange: PW_CHANGE,
 };
 const ACCOUNT_PHRASES = [
     [/\blog(?:ged|ging)?[\s-]*(?:in|on)\b/g, 'login'],
     [/\bsign(?:ed|ing)?[\s-]+(?:in|on)\b/g, 'signin'],
     [/\block(?:ed)?[\s-]*out\b/g, 'lockout'],
+    [new RegExp(`\\b(?:${PW_CHANGE})\\b`, 'g'), 'passwordchange'],
 ];
 /**
  * The words the account answers use for each of those query words: a query word also matches its row, and counts
@@ -52,11 +60,15 @@ const ACCOUNT_WORDS = (() => {
         [['signin', 'login', 'logon', 'signon'], ['signin', 'login', 'password']],
         [['lockout'], ['signin', 'login', 'password', 'recovery code', 'recovery codes']],
         [['forgot', 'forgotten'], ['forgot', 'forgotten', 'reset']],
+        // A new password is set on the reset page, so a password answer counts for it however it is worded.
+        [['passwordchange'], ['password', 'passwords']],
     ];
     const map = new Map();
     for (const [typed, found] of rows) for (const t of typed) map.set(t, found);
     return map;
 })();
+/** The phrase words that stand for two words the person typed (a verb and "password"), not for one written phrase. */
+const TWO_WORDS = new Set(['passwordchange']);
 const rewrite = (text) => ACCOUNT_PHRASES.reduce((s, [re, word]) => s.replace(re, word), norm(text));
 const termList = (q) => [...new Set((rewrite(q).match(/[a-z0-9]+/g) || []).filter(isTerm))];
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -103,9 +115,13 @@ function scoreArticle(article, q) {
     for (const t of terms) {
         const words = matchersFor(t);
         const has = (hay) => words.some((re) => re.test(hay));
-        if (has(question)) { score += 3; inQuestion++; }
-        if (has(answer)) score += 2;
-        if (has(site)) score += 1;
+        // "reset password" was two words that each counted; where the text says the phrase whole, it still counts
+        // twice, so "reset password live" does not drop the reset answer behind the go-live answers.
+        const pair = TWO_WORDS.has(t) ? new RegExp(formOf(t, true), 'i') : null;
+        const times = (hay) => (pair && pair.test(hay) ? 2 : 1);
+        if (has(question)) { score += 3 * times(question); inQuestion++; }
+        if (has(answer)) score += 2 * times(answer);
+        if (has(site)) score += 1 * times(site);
     }
     // Every term in the question itself: this is the question they meant to ask.
     if (inQuestion === terms.length && terms.length > 1) score += 4;
