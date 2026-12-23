@@ -14,6 +14,7 @@ const path = require('path');
 const seo = require('openvibe-shared/seo');
 const cache = require('openvibe-shared/cache-policy');
 const { asyncRouter } = require('./router');
+const { REPLY_WHERE } = require('../tickets/tickets');
 
 const SITE_NAME = 'OpenVibe.Help';
 const DESCRIPTION = 'OpenVibe.Help is the help and support centre for every OpenVibe site: search the answers each site gives about itself, browse them by site, and open a support ticket that stays one conversation.';
@@ -149,7 +150,7 @@ curl -fsS -H "Accept: text/markdown" "${abs('/docs')}" | head -20
             markdown: true,
             base: site,
             summary: 'OpenVibe.Help: the help centre for every OpenVibe site. Search the answers each site publishes about itself, browse them site by site, or open a support ticket — every answer links back to the site it came from.',
-            details: 'Every site and every published question is a page: /sites lists them, /sites/<domain> is one site with its pillars and, where it publishes them, its questions, and /a/<domain>/<slug> is one question with its answer. /search searches those answers and the network through OpenVibe.Search. Signed in, a person can open a support ticket; the ticket and its conversation are private to them (and to OpenVibe staff). Every page is server-rendered and readable without JavaScript.',
+            details: `Every site and every published question is a page: /sites lists them, /sites/<domain> is one site with its pillars and, where it publishes them, its questions, and /a/<domain>/<slug> is one question with its answer. /search searches those answers and the network through OpenVibe.Search. Signed in, a person can open a support ticket; the ticket and its conversation are private to them (and to OpenVibe staff). ${REPLY_WHERE} Every page is server-rendered and readable without JavaScript.`,
             sections: [
                 { title: 'Start here', links: [
                     { title: 'OpenVibe.Help', url: abs('/'), note: 'search the published answers, browse every site one by one, open a support ticket' },
