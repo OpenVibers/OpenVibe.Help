@@ -15,9 +15,26 @@ const clampLimit = (n, def = 20) => Math.min(LIMIT_MAX, Math.max(1, Number.parse
 
 const COLS = 'id, requester, site, subject, state, page_url, created_at, updated_at';
 
-/** Create a ticket and its first message in one transaction: a ticket is never empty. */
+/**
+ * A double click or a resent form posts the same thing twice: within this window, the same person sending the same
+ * ticket (or the same reply to the same ticket) gets the one already saved back instead of a second copy.
+ */
+const REPEAT_WINDOW_MS = 2 * 60 * 1000;
+const since = (s) => new Date(s.now() - REPEAT_WINDOW_MS).toISOString();
+// The check and the insert hold one lock per person (or ticket), so two requests at the same moment are queued.
+const lock = (s, key) => s.db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
+
+/** Create a ticket and its first message in one transaction: a ticket is never empty, and never sent twice. */
 async function create(s, { requester, site, subject, pageUrl, body, role = 'person' }) {
     return s.tx(async () => {
+        await lock(s, `help_tickets:${requester}`);
+        const repeat = await s.db.maybe(
+            `SELECT t.id FROM help_tickets t JOIN help_messages m ON m.ticket_id = t.id AND m.created_at = t.created_at
+             WHERE t.requester = $1 AND t.site = $2 AND t.subject = $3 AND t.page_url IS NOT DISTINCT FROM $4
+               AND t.created_at >= $5 AND m.author = $1 AND m.body = $6
+             ORDER BY t.id DESC LIMIT 1`,
+            [requester, site || '', subject, pageUrl || null, since(s), body]);
+        if (repeat) return get(s, repeat.id);
         const at = s.iso();
         const id = s.newId('tkt');
         await s.db.query(
@@ -99,6 +116,10 @@ const messages = (s, ticketId) => s.db.many('SELECT id, author, role, body, crea
 /** Append a reply and move updated_at. `role` is person or staff, decided by the caller's session. */
 async function addMessage(s, ticketId, { author, role, body }) {
     return s.tx(async () => {
+        await lock(s, `help_messages:${ticketId}`);
+        // The same reply from the same person a moment ago is the one already saved (a double click on Send).
+        const last = await s.db.maybe('SELECT author, body, created_at FROM help_messages WHERE ticket_id = $1 ORDER BY id DESC LIMIT 1', [ticketId]);
+        if (last && last.author === author && last.body === body && last.created_at >= since(s)) return get(s, ticketId);
         const at = s.iso();
         await s.db.query(
             'INSERT INTO help_messages (id, ticket_id, author, role, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)',

@@ -484,6 +484,42 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         assert.strictEqual((await t.get(`/api/v1/tickets/${id}`, { as: kim })).json().state, 'waiting');
     });
 
+    await check('a double click or a resent form opens one ticket and sends one reply', async () => {
+        const form = { site: 'openvibe.chat', subject: 'Pressed twice', message: 'The button did nothing, so I pressed it again.', page_url: '' };
+        const send = () => t.get('/tickets', { as: lee, form, headers: SAME });
+        const [a, b] = await Promise.all([send(), send()]);
+        assert.strictEqual(a.status, 303, a.text.slice(0, 200));
+        assert.strictEqual(b.status, 303, b.text.slice(0, 200));
+        assert.strictEqual(a.headers.get('location'), b.headers.get('location'), 'two tickets from one double click');
+        assert.strictEqual((await send()).headers.get('location'), a.headers.get('location'), 'a resent form opens a second ticket');
+        const other = await t.get('/tickets', { as: lee, form: { ...form, message: 'Something else this time.' }, headers: SAME });
+        assert.notStrictEqual(other.headers.get('location'), a.headers.get('location'), 'a different message is a new ticket');
+        const mine = (await t.get('/api/v1/tickets', { as: lee })).json().tickets.filter((x) => x.subject === 'Pressed twice');
+        assert.strictEqual(mine.length, 2, `${mine.length} tickets`);
+
+        const where = a.headers.get('location');
+        const reply = () => t.get(where, { as: lee, form: { message: 'Any news?' }, headers: SAME });
+        await Promise.all([reply(), reply()]);
+        await reply();
+        const msgs = (await t.get(`/api/v1${where}`, { as: lee })).json().messages.filter((m) => m.body === 'Any news?');
+        assert.strictEqual(msgs.length, 1, `${msgs.length} copies of one reply`);
+    });
+
+    await check('a chat-removal request sent with its questions unanswered is refused, and kept in the form', async () => {
+        const pre = await t.get('/tickets/new?topic=chat-removal', { as: lee });
+        const message = /<textarea[^>]*>([\s\S]*?)<\/textarea>/.exec(pre.text)[1].replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+        assert.ok(message.includes('Message link or quote:'), 'the form is not prefilled');
+        const subject = 'Remove a message from the public chat archive';
+        // A browser sends a textarea's line breaks as CRLF.
+        const blank = await t.get('/tickets', { as: lee, form: { site: '', subject, message: message.replace(/\n/g, '\r\n'), page_url: '' }, headers: SAME });
+        assert.strictEqual(blank.status, 422, 'an unanswered removal request is opened as a ticket');
+        assert.ok(blank.text.includes('Add the message link or quote'), 'the refusal does not say what is missing');
+        assert.ok(blank.text.includes('Message link or quote:'), 'the form loses the questions');
+        const filled = message.replace('Message link or quote:\n', 'Message link or quote:\nhttps://openvibe.chat/archive/m/123\n');
+        const sent = await t.get('/tickets', { as: lee, form: { site: '', subject, message: filled, page_url: '' }, headers: SAME });
+        assert.strictEqual(sent.status, 303, sent.text.slice(0, 200));
+    });
+
     await check('a body is rendered escaped, with its line breaks kept', async () => {
         const nasty = 'First line\n\n<script>alert(1)</script> & <b>bold</b>';
         const r = await create({ subject: 'Escaping <script>', message: nasty });

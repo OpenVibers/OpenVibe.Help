@@ -514,6 +514,12 @@ ${ticketPromise(replies)}`,
         if (!sameSite(req, res, '/tickets/new')) return;
         const b = req.body || {};
         const check = tickets.validateNew({ site: b.site, subject: b.subject, message: b.message, pageUrl: b.page_url }, { sites: new Set(catalog.sites.map((x) => x.id)) });
+        // The chat-removal form starts with its questions in the message, so "required" never stops it: the
+        // questions sent back unanswered are no request at all.
+        if (check.ok && check.fields.message === tickets.cleanText(CHAT_REMOVAL.message)) {
+            check.ok = false;
+            check.detail = 'Add the message link or quote, and why it should come down, then send it.';
+        }
         if (!check.ok) return page(req, res, {
             title: 'Open a ticket', styles: ['kit.css'], css: ['css/site-picker.css'], scripts: ['site-picker.js'], crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: 'New' }],
             body: html`<h1>Open a ticket</h1>${ticketForm({ values: { site: b.site, subject: b.subject, message: b.message, pageUrl: b.page_url }, problem: check.detail })}`,
