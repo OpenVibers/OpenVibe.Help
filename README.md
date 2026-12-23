@@ -135,6 +135,9 @@ page is the conversation; a reply stays there.
 - **Staff** — the Network role claim on the session (`admin` or `global_mod`, `server/tickets/staff.js`) — see
   `/staff`: every ticket, filterable by site and state, and they may reply and set `open | waiting | solved`.
 - Bodies are plain text rendered escaped with line breaks kept, at most 10 000 characters.
+- Replies show on the ticket's page under Your tickets; they are not sent by email. Help has no mail path, and the
+  ticket pages, the API guide (`/docs`) and `llms.txt` say that one sentence (`REPLY_WHERE` in
+  `server/tickets/tickets.js`).
 
 Tables (`migrations/0002_tickets.sql`): `help_tickets` (`tkt_<ULID>`, requester subject, site, subject, state,
 `page_url`, created/updated) and `help_messages` (`ticket id, author subject, role person|staff, body, created_at`).
@@ -225,6 +228,7 @@ nothing calls the real internet.
 |---|---|
 | `test/help-articles.test.js` | the catalog is exactly the manifests (once per domain), every site and every question has a page, the text and the state are the manifest's, escaping |
 | `test/help-search.test.js` | the score and its rules, the ranking over the real catalog, both sections, the 5-minute cache, and failures (error, timeout, malformed) degrading to the articles alone |
+| `test/ticket-feature-truth.test.js` | one feature that is here (Tickets: the nav, Help's site page and twin, the form, the API, OpenAPI, the home caption) and one that is not (email replies: the same sentence on every ticket page, the home and API guide twins and llms.txt, no other email claim, no email field or route, nothing called on a staff reply) |
 | `test/tickets.test.js` | the whole lifecycle: create, list own only, reply, staff state change, another person 404, anonymous 401, app tokens refused, cross-site session writes refused, escaping, the 10 000-character cap, per-caller limits |
 
 `test/skeleton.test.js` skips itself in a generated service: the skeleton's `__ID__`-style placeholders are already

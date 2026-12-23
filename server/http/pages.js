@@ -118,7 +118,7 @@ function createPageRoutes(ctx) {
         const measured = stats && stats.answered
             ? html`<strong>Median first reply: ${replyTime(stats.medianMs)}${sample}.</strong>`
             : html`<strong>First-reply time: not enough data yet.</strong>`;
-        return notice(html`Tickets go to the OpenVibe team, not a bot; the conversation stays on this ticket. ${measured}`, 'info');
+        return notice(html`Tickets go to the OpenVibe team, not a bot; the conversation stays on this ticket. ${tickets.REPLY_WHERE} ${measured}`, 'info');
     };
     const measuredReplies = async () => {
         // A read that failed is not the same as no reply: the page then says "not measured yet" and stops there.
@@ -664,6 +664,7 @@ ${out.next ? html`<p><a href="/staff?state=${encodeURIComponent(state)}${site ? 
 <li><a href="/api/v1/articles?q=live"><code>GET /api/v1/articles?q=live</code></a> searches the generated help answers. Omit <code>q</code> to list them; <code>limit</code> accepts up to 100 results.</li></ul>
 <h2>Support tickets</h2>
 <p>Tickets are private. <code>GET /api/v1/tickets</code> lists your tickets with your own Network session or a person's Network bearer token. Apps and service tokens are not accepted for ticket operations. Other people cannot read your ticket, except support staff.</p>
+<p>${tickets.REPLY_WHERE} An app reads them with <code>GET /api/v1/tickets/{id}</code>, which returns the ticket and its messages.</p>
 <p>See the <a href="/openapi.json">OpenAPI document</a> for the mounted endpoints and error responses, and <a href="/.well-known/agent.json">agent discovery</a> for the site links.</p>`,
     }));
 
