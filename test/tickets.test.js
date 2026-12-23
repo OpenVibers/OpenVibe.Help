@@ -515,6 +515,17 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         assert.strictEqual(blank.status, 422, 'an unanswered removal request is opened as a ticket');
         assert.ok(blank.text.includes('Add the message link or quote'), 'the refusal does not say what is missing');
         assert.ok(blank.text.includes('Message link or quote:'), 'the form loses the questions');
+        // Still nothing answered: a space typed after a question, or a question that did not apply deleted.
+        for (const [what, touched] of [
+            ['a space typed after a question', message.replace('Message link or quote:\n', 'Message link or quote: \n')],
+            ['the relayed-name question deleted', message.replace(/\n\nFor a relayed name:[^\n]*/, '')],
+        ]) {
+            assert.notStrictEqual(touched, message, `${what}: the test did not change the message`);
+            const r = await t.get('/tickets', { as: lee, form: { site: 'openvibe.chat', subject, message: touched, page_url: '' }, headers: SAME });
+            assert.strictEqual(r.status, 422, `${what}: an unanswered removal request is opened as a ticket`);
+        }
+        const sameLine = message.replace('Message link or quote:', 'Message link or quote: https://openvibe.chat/archive/m/9');
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: { site: '', subject, message: sameLine, page_url: '' }, headers: SAME })).status, 303, 'an answer on the question line is refused');
         const filled = message.replace('Message link or quote:\n', 'Message link or quote:\nhttps://openvibe.chat/archive/m/123\n');
         const sent = await t.get('/tickets', { as: lee, form: { site: '', subject, message: filled, page_url: '' }, headers: SAME });
         assert.strictEqual(sent.status, 303, sent.text.slice(0, 200));

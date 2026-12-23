@@ -475,6 +475,10 @@ ${problem ? notice(problem, 'warn') : ''}
         subject: 'Remove a message from the public chat archive',
         message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
     };
+    // Unanswered: nothing is left but the form's own lines, however their spacing was touched or some were deleted.
+    const lineOf = (line) => line.replace(/\s+/g, ' ').trim();
+    const CHAT_REMOVAL_LINES = new Set(CHAT_REMOVAL.message.split('\n').map(lineOf).filter(Boolean));
+    const unansweredRemoval = (message) => message.split('\n').map(lineOf).filter(Boolean).every((line) => CHAT_REMOVAL_LINES.has(line));
     const prefillOf = (path) => {
         const pre = ticketPrefillFromPath(path, { sites: catalog.byId });
         return { site: pre.site, pageUrl: pre.page, topic: pre.topic };
@@ -516,7 +520,7 @@ ${ticketPromise(replies)}`,
         const check = tickets.validateNew({ site: b.site, subject: b.subject, message: b.message, pageUrl: b.page_url }, { sites: new Set(catalog.sites.map((x) => x.id)) });
         // The chat-removal form starts with its questions in the message, so "required" never stops it: the
         // questions sent back unanswered are no request at all.
-        if (check.ok && check.fields.message === tickets.cleanText(CHAT_REMOVAL.message)) {
+        if (check.ok && unansweredRemoval(check.fields.message)) {
             check.ok = false;
             check.detail = 'Add the message link or quote, and why it should come down, then send it.';
         }
