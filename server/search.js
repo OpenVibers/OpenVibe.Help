@@ -29,16 +29,24 @@ const isTerm = (t) => t.length >= 2 && !STOP.has(t);
  * "out") match unrelated answers (blog, router), so each such phrase becomes one word before the query is split.
  * The same patterns find that word in an answer however it is written there ("locked out", "signing in", "log-on"),
  * so the answer that says it outright is found, and its whole phrase is marked.
+ *
+ * "change my password", "new password" and "password reset" are one word too: alone, "change" and "new" match any
+ * answer about a plan change or new jobs, which then tied with (or beat) the password answer.
  */
+const PW_VERB = '(?:chang(?:e|es|ed|ing)|updat(?:e|es|ed|ing)|new|set(?:ting)?|reset(?:ting)?)';
+const PW_WORD = '(?:passwords?|passcodes?|pwd?)';
+const PW_CHANGE = `${PW_VERB}[\\s-]+(?:(?:my|your|a|the|new)[\\s-]+)*${PW_WORD}|${PW_WORD}[\\s-]+${PW_VERB}`;
 const PHRASE_FORMS = {
     login: 'log(?:ged|ging)?[\\s-]*(?:in|on)',
     signin: 'sign(?:ed|ing)?[\\s-]*(?:in|on)',
     lockout: 'lock(?:ed)?[\\s-]*out',
+    passwordchange: PW_CHANGE,
 };
 const ACCOUNT_PHRASES = [
     [/\blog(?:ged|ging)?[\s-]*(?:in|on)\b/g, 'login'],
     [/\bsign(?:ed|ing)?[\s-]+(?:in|on)\b/g, 'signin'],
     [/\block(?:ed)?[\s-]*out\b/g, 'lockout'],
+    [new RegExp(`\\b(?:${PW_CHANGE})\\b`, 'g'), 'passwordchange'],
 ];
 /**
  * The words the account answers use for each of those query words: a query word also matches its row, and counts
@@ -52,6 +60,8 @@ const ACCOUNT_WORDS = (() => {
         [['signin', 'login', 'logon', 'signon'], ['signin', 'login', 'password']],
         [['lockout'], ['signin', 'login', 'password', 'recovery code', 'recovery codes']],
         [['forgot', 'forgotten'], ['forgot', 'forgotten', 'reset']],
+        // A new password is set on the reset page, so a password answer counts for it however it is worded.
+        [['passwordchange'], ['password', 'passwords']],
     ];
     const map = new Map();
     for (const [typed, found] of rows) for (const t of typed) map.set(t, found);

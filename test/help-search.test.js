@@ -89,6 +89,37 @@ const FIXTURE = (() => {
         assert.ok(/<mark>password<\/mark>/i.test(r.text), 'the matched word is not marked');
     });
 
+    await check('password-change: "change my password" and "new password" rank the password answer first, ahead by more than a tie', async () => {
+        assert.deepStrictEqual(termList('change my password'), ['passwordchange'], '"change my password" is one word, so "change" never matches a plan change');
+        assert.deepStrictEqual(termList('new password'), ['passwordchange'], '"new password" is one word, so "new" never matches new jobs');
+        const reset = { question: 'How do I reset my password?', answer: 'On the sign-in page press Forgot password.', siteText: '' };
+        const plan = { question: 'What happens when a plan changes?', answer: 'A change publishes a new version.', siteText: '' };
+        const jobs = { question: 'Can it tell me when new jobs match?', answer: 'Saved searches show how many listings are new.', siteText: '' };
+        for (const q of ['change my password', 'new password', 'update my pw', 'password change']) {
+            assert.ok(scoreArticle(reset, q) > 0, `"${q}" does not find the password answer`);
+            assert.strictEqual(scoreArticle(plan, q), 0, `"${q}" matches the plan-change answer`);
+            assert.strictEqual(scoreArticle(jobs, q), 0, `"${q}" matches the new-jobs answer`);
+        }
+        assert.ok(scoreArticle(plan, 'change my plan') > 0 && scoreArticle(jobs, 'new jobs') > 0, '"change" and "new" stopped working on their own');
+        const catalog = createCatalog({ now: () => clock });
+        const path = '/a/openvibe.network/how-do-i-reset-my-password';
+        for (const q of ['change my password', 'new password', 'how do I change my password', 'change password', 'set a new password', 'reset password', 'reset my password']) {
+            const hits = searchArticles(catalog, q, { limit: 5 });
+            assert.ok(hits.length, `"${q}" found nothing`);
+            assert.strictEqual(hits[0].article.path, path, `"${q}" ranks ${hits[0].article.path} first`);
+            assert.ok(!hits[1] || hits[0].score > hits[1].score, `"${q}" only ties ${hits[1] && hits[1].article.path} (${hits[0].score})`);
+        }
+        for (const q of ['change my password', 'new password']) {
+            const api = (await t.get(`/api/v1/articles?q=${encodeURIComponent(q)}`)).json();
+            assert.strictEqual(api.articles[0].url, path, `the JSON ranks ${api.articles[0].url} first for "${q}"`);
+            const page = await t.get(`/search?q=${encodeURIComponent(q)}`);
+            const first = (page.text.match(/<li><a href="([^"]+)" data-ov-view="help:question:/) || [])[1];
+            assert.strictEqual(first, path, `the page ranks ${first} first for "${q}"`);
+        }
+        assert.strictEqual(String(markTerms('How do I reset my password? A new version changes the plan.', 'change my password')),
+            'How do I <mark>reset my password</mark>? A new version changes the plan.', 'the phrase is not marked whole, or "change"/"new" are marked alone');
+    });
+
     await check('account-intent-and-spans: an answer that says "locked out" ranks first, marked whole, in the page and the JSON alike', async () => {
         const locked = {
             site: 'openvibe.network', siteName: 'OpenVibe.Network', siteState: 'live', siteUrl: 'https://openvibe.network',
