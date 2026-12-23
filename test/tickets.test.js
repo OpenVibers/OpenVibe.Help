@@ -525,11 +525,24 @@ const SUBJECT = 'Nothing happens when I press Go Live';
             ['a question\'s colon deleted', message.replace('Message link or quote:', 'Message link or quote')],
             ['the questions joined onto one line', message.replace(/\n+/g, ' ')],
             ['the questions in lower case', message.toLowerCase()],
+            ['only the relayed-name example deleted', message.replace(' (a link to your profile on that platform, a post, or a profile code)', '')],
+            ['only the why example deleted', message.replace(' (it is mine, about me, private information, or illegal)', '')],
+            ['every example in brackets deleted', message.replace(/ \([^)]*\)/g, '')],
+            ['every question but one deleted', 'Message link or quote:'],
         ]) {
             assert.notStrictEqual(touched, message, `${what}: the test did not change the message`);
             const r = await t.get('/tickets', { as: lee, form: { site: 'openvibe.chat', subject, message: touched, page_url: '' }, headers: SAME });
             assert.strictEqual(r.status, 422, `${what}: an unanswered removal request is opened as a ticket`);
+            const viaApi = await t.get('/api/v1/tickets', { as: lee, json: { subject, message: touched }, headers: SAME });
+            assert.strictEqual(viaApi.status, 422, `${what}: the API opens an unanswered removal request as a ticket`);
         }
+        // A question of the form's words under the person's own subject is a ticket, not the form sent back.
+        const question = { site: '', subject: 'A question about the chat archive', message: 'Message link or quote?', page_url: '' };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: question, headers: SAME })).status, 303, 'a short question of the same words is refused by the form');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: { subject: question.subject, message: question.message }, headers: SAME })).status, 201, 'a short question of the same words is refused by the API');
+        // An answer made of the form's own words, written under the question it answers, is an answer.
+        const ownWords = message.replace('(it is mine, about me, private information, or illegal):\n', '(it is mine, about me, private information, or illegal):\nIt is mine.\n');
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: { site: '', subject, message: ownWords, page_url: '' }, headers: SAME })).status, 303, 'an answer in the form\'s own words is refused');
         // The API opens tickets by the same rules as the form.
         const api = await t.get('/api/v1/tickets', { as: lee, json: { subject, message }, headers: SAME });
         assert.strictEqual(api.status, 422, 'the API opens an unanswered removal request as a ticket');

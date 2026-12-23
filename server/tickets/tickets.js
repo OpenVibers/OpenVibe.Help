@@ -34,26 +34,38 @@ function cleanText(value, max) {
 
 /**
  * The chat-removal request (/tickets/new?topic=chat-removal) starts with its questions in the message, so the form's
- * "required" never stops it. Sent back with nothing but those questions it is no request at all, through the form or
- * the API alike. Only letters and digits are compared, so spacing, case, punctuation, a lone "." or "-" for an
- * answer, joined lines or a deleted question still read as unanswered; any answer, on its own line or after its
- * question, is a request.
+ * "required" never stops it. Sent back with nothing added to those questions it is no request at all, through the
+ * form or the API alike. The message is compared word by word (letters and digits, any case): when every word in it
+ * is a word of the questions, in their order, nothing was answered, however much was deleted (a whole question, an
+ * example in brackets, a colon) and whatever spacing or punctuation (a lone "." or "-") was typed. Any word of the
+ * person's own, or a question's words moved under another, is an answer.
+ *
+ * Only a message that is still that form is refused: one that keeps at least REMOVAL_MIN_WORDS of its words, or any
+ * of them under the form's own subject. A short question of the same words under a subject of the person's own
+ * ("Message link or quote?") is a ticket like any other.
  */
 const CHAT_REMOVAL = {
     subject: 'Remove a message from the public chat archive',
     message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
 };
-const lettersOf = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-const CHAT_REMOVAL_LINES = CHAT_REMOVAL.message.split('\n').map(lettersOf).filter(Boolean).sort((a, b) => b.length - a.length);
-function unansweredRemoval(message) {
-    let rest = lettersOf(message);
-    let asked = false;
-    for (const line of CHAT_REMOVAL_LINES) {
-        if (!rest.includes(line)) continue;
-        asked = true;
-        rest = rest.split(line).join('');
+const wordsOf = (text) => String(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const REMOVAL_WORDS = wordsOf(CHAT_REMOVAL.message);
+const REMOVAL_SUBJECT = wordsOf(CHAT_REMOVAL.subject).join(' ');
+const REMOVAL_MIN_WORDS = 8;
+/** True when `words` are the form's words in the form's order, some perhaps left out, and nothing else. */
+function onlyRemovalWords(words) {
+    let at = 0;
+    for (const word of words) {
+        while (at < REMOVAL_WORDS.length && REMOVAL_WORDS[at] !== word) at += 1;
+        if (at === REMOVAL_WORDS.length) return false;
+        at += 1;
     }
-    return asked && !rest;
+    return true;
+}
+function unansweredRemoval(subject, message) {
+    const words = wordsOf(message);
+    if (!onlyRemovalWords(words)) return false;
+    return words.length >= REMOVAL_MIN_WORDS || wordsOf(subject).join(' ') === REMOVAL_SUBJECT;
 }
 
 /**
@@ -71,7 +83,7 @@ function validateNew({ site, subject, message, pageUrl }, { sites = null } = {})
     if (!fields.subject) return { ok: false, code: 'ticket.invalid', detail: 'subject: what is this about? (1 to 160 characters)' };
     if (fields.message.length > LIMITS.body) return { ok: false, code: 'ticket.invalid', detail: `message: at most ${LIMITS.body} characters` };
     if (!fields.message) return { ok: false, code: 'ticket.invalid', detail: 'message: tell us what happened (1 to 10000 characters)' };
-    if (unansweredRemoval(fields.message)) return { ok: false, code: 'ticket.invalid', detail: 'Add the message link or quote, and why it should come down, then send it.' };
+    if (unansweredRemoval(fields.subject, fields.message)) return { ok: false, code: 'ticket.invalid', detail: 'Add the message link or quote, and why it should come down, then send it.' };
     if (fields.pageUrl.length > LIMITS.pageUrl) return { ok: false, code: 'ticket.invalid', detail: `page_url: at most ${LIMITS.pageUrl} characters` };
     if (sites && fields.site && !sites.has(fields.site)) return { ok: false, code: 'ticket.invalid', detail: 'site: pick one of the OpenVibe sites, or leave it empty' };
     fields.pageUrl = fields.pageUrl || null;
