@@ -37,12 +37,14 @@ function cleanText(value, max) {
  * "required" never stops it. Sent back with nothing added to those questions it is no request at all, through the
  * form or the API alike.
  *
- * The form is a row of pieces: its first line, each question, and each example in brackets (REMOVAL_PIECES). Only
- * letters and digits are compared, so spacing, case, punctuation (a lone "." or "-", a deleted colon, full stop or
- * the dot in "OpenVibe.Chat") and joined lines change nothing. The message is unanswered when it is some of those
- * whole pieces, in the form's order, and nothing else: deleting a question, an example or every word leaves it
- * unanswered. Text of the person's own is an answer, even when it reuses the form's words ("Please remove a message
- * from the archive. It is mine.") or sits under a question ("It is mine.").
+ * The form is a row of pieces: its first line, each question, and each example in brackets. Only letters and digits
+ * are compared, so spacing, case, punctuation (a lone "." or "-", a deleted colon, full stop or the dot in
+ * "OpenVibe.Chat") and joined lines change nothing. The first line and the questions may lose any of their words (a
+ * whole question, or only " or quote" of "Message link or quote:") and are still the form's words, not an answer. An
+ * example in brackets is deleted whole or kept whole: kept in part ("it is mine" of the reasons) it is the person's
+ * choice, an answer. The message is unanswered when it is those words, in the form's order, and nothing else (every
+ * word deleted too). Text of the person's own is an answer, even when it reuses the form's words ("Please remove a
+ * message from the archive. It is mine.") or sits under a question ("It is mine.").
  *
  * Only a message that is still that form is refused: one that keeps at least REMOVAL_MIN_WORDS of its words, or any
  * of them under the form's own subject. A short question of the same words under a subject of the person's own
@@ -54,20 +56,32 @@ const CHAT_REMOVAL = {
 };
 const lettersOf = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const wordsOf = (text) => String(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-/** The form split at its line breaks, brackets and colons: the parts a person may delete whole. */
-const REMOVAL_PIECES = CHAT_REMOVAL.message.split(/[\n():]/).map(lettersOf).filter(Boolean);
+/**
+ * What the form's message is made of, in order (REMOVAL_UNITS, letters and digits only): each word of the first line
+ * and of each question, which may be deleted one by one, and each example in brackets as one unit.
+ */
+const REMOVAL_UNITS = CHAT_REMOVAL.message.split(/(\([^)]*\))/).flatMap((part) => (
+    part.startsWith('(') ? [lettersOf(part)] : wordsOf(part))).filter(Boolean);
+const REMOVAL_LETTERS = REMOVAL_UNITS.join('').length;
 const REMOVAL_SUBJECT = lettersOf(CHAT_REMOVAL.subject);
 const REMOVAL_MIN_WORDS = 8;
-/** True when `text` (letters and digits only) is some of the form's pieces, in the form's order, and nothing else. */
-function onlyRemovalPieces(text, at = 0, from = 0) {
-    if (at === text.length) return true;
-    for (let i = from; i < REMOVAL_PIECES.length; i += 1) {
-        if (text.startsWith(REMOVAL_PIECES[i], at) && onlyRemovalPieces(text, at + REMOVAL_PIECES[i].length, i + 1)) return true;
-    }
-    return false;
+/** True when `text` (letters and digits only) is some of REMOVAL_UNITS, in their order, and nothing else. */
+function onlyRemovalUnits(text) {
+    if (text.length > REMOVAL_LETTERS) return false;
+    const seen = new Set();
+    const from = (at, unit) => {
+        if (at === text.length) return true;
+        if (unit === REMOVAL_UNITS.length) return false;
+        const key = at * REMOVAL_UNITS.length + unit;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        const piece = REMOVAL_UNITS[unit];
+        return (text.startsWith(piece, at) && from(at + piece.length, unit + 1)) || from(at, unit + 1);
+    };
+    return from(0, 0);
 }
 function unansweredRemoval(subject, message) {
-    if (!onlyRemovalPieces(lettersOf(message))) return false;
+    if (!onlyRemovalUnits(lettersOf(message))) return false;
     return wordsOf(message).length >= REMOVAL_MIN_WORDS || lettersOf(subject) === REMOVAL_SUBJECT;
 }
 

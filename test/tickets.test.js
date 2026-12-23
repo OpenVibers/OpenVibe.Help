@@ -531,6 +531,9 @@ const SUBJECT = 'Nothing happens when I press Go Live';
             ['every question but one deleted', 'Message link or quote:'],
             ['only the dot in OpenVibe.Chat deleted', message.replace('OpenVibe.Chat', 'OpenVibeChat')],
             ['the dot in OpenVibe.Chat replaced by a space', message.replace('OpenVibe.Chat', 'OpenVibe Chat')],
+            ['only " or quote" deleted from the link question', message.replace('Message link or quote:', 'Message link:')],
+            ['only "link or" deleted from the link question', message.replace('Message link or quote:', 'Message quote:')],
+            ['a word deleted from the first line and from the why question', message.replace('public chat message', 'message').replace('it should come down', 'come down')],
         ]) {
             assert.notStrictEqual(touched, message, `${what}: the test did not change the message`);
             const r = await t.get('/tickets', { as: lee, form: { site: 'openvibe.chat', subject, message: touched, page_url: '' }, headers: SAME });
@@ -550,6 +553,10 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         const noDot = { subject: 'My archived post', message: message.replace('OpenVibe.Chat', 'OpenVibeChat') };
         assert.strictEqual((await t.get('/tickets', { as: lee, form: { ...noDot, site: '', page_url: '' }, headers: SAME })).status, 422, 'the form without one dot is opened as a ticket');
         assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: noDot, headers: SAME })).status, 422, 'the API opens the form without one dot as a ticket');
+        // The form with only " or quote" deleted is still the form, under a subject of the person's own too.
+        const noQuote = { subject: 'My archived post', message: message.replace('Message link or quote:', 'Message link:') };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: { ...noQuote, site: '', page_url: '' }, headers: SAME })).status, 422, 'the form without " or quote" is opened as a ticket');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: noQuote, headers: SAME })).status, 422, 'the API opens the form without " or quote" as a ticket');
         // An answer made of the form's own words, written under the question it answers, is an answer.
         const ownWords = message.replace('(it is mine, about me, private information, or illegal):\n', '(it is mine, about me, private information, or illegal):\nIt is mine.\n');
         assert.strictEqual((await t.get('/tickets', { as: lee, form: { site: '', subject, message: ownWords, page_url: '' }, headers: SAME })).status, 303, 'an answer in the form\'s own words is refused');
