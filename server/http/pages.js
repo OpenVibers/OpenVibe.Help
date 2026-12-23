@@ -471,14 +471,7 @@ ${problem ? notice(problem, 'warn') : ''}
     // "Report a problem" in every site's footer (openvibe-shared footer.js) opens /tickets/new?site=<domain>&page=<url>:
     // the form starts with that site and page. A site Help does not know, or a page that is not an http(s) address of
     // at most 500 characters, is left blank; the page is stored as text and never fetched, as when typed.
-    const CHAT_REMOVAL = {
-        subject: 'Remove a message from the public chat archive',
-        message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
-    };
-    // Unanswered: nothing is left but the form's own lines, however their spacing was touched or some were deleted.
-    const lineOf = (line) => line.replace(/\s+/g, ' ').trim();
-    const CHAT_REMOVAL_LINES = new Set(CHAT_REMOVAL.message.split('\n').map(lineOf).filter(Boolean));
-    const unansweredRemoval = (message) => message.split('\n').map(lineOf).filter(Boolean).every((line) => CHAT_REMOVAL_LINES.has(line));
+    const { CHAT_REMOVAL } = tickets;
     const prefillOf = (path) => {
         const pre = ticketPrefillFromPath(path, { sites: catalog.byId });
         return { site: pre.site, pageUrl: pre.page, topic: pre.topic };
@@ -518,12 +511,6 @@ ${ticketPromise(replies)}`,
         if (!sameSite(req, res, '/tickets/new')) return;
         const b = req.body || {};
         const check = tickets.validateNew({ site: b.site, subject: b.subject, message: b.message, pageUrl: b.page_url }, { sites: new Set(catalog.sites.map((x) => x.id)) });
-        // The chat-removal form starts with its questions in the message, so "required" never stops it: the
-        // questions sent back unanswered are no request at all.
-        if (check.ok && unansweredRemoval(check.fields.message)) {
-            check.ok = false;
-            check.detail = 'Add the message link or quote, and why it should come down, then send it.';
-        }
         if (!check.ok) return page(req, res, {
             title: 'Open a ticket', styles: ['kit.css'], css: ['css/site-picker.css'], scripts: ['site-picker.js'], crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: 'New' }],
             body: html`<h1>Open a ticket</h1>${ticketForm({ values: { site: b.site, subject: b.subject, message: b.message, pageUrl: b.page_url }, problem: check.detail })}`,

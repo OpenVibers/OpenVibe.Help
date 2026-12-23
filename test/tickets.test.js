@@ -519,11 +519,25 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         for (const [what, touched] of [
             ['a space typed after a question', message.replace('Message link or quote:\n', 'Message link or quote: \n')],
             ['the relayed-name question deleted', message.replace(/\n\nFor a relayed name:[^\n]*/, '')],
+            ['a lone dot under a question', message.replace('Message link or quote:\n', 'Message link or quote:\n.\n')],
+            ['a dash after each question', message.replace(/:\n/g, ': -\n')],
+            ['the first line\'s full stop deleted', message.replace('archive.\n', 'archive\n')],
+            ['a question\'s colon deleted', message.replace('Message link or quote:', 'Message link or quote')],
+            ['the questions joined onto one line', message.replace(/\n+/g, ' ')],
+            ['the questions in lower case', message.toLowerCase()],
         ]) {
             assert.notStrictEqual(touched, message, `${what}: the test did not change the message`);
             const r = await t.get('/tickets', { as: lee, form: { site: 'openvibe.chat', subject, message: touched, page_url: '' }, headers: SAME });
             assert.strictEqual(r.status, 422, `${what}: an unanswered removal request is opened as a ticket`);
         }
+        // The API opens tickets by the same rules as the form.
+        const api = await t.get('/api/v1/tickets', { as: lee, json: { subject, message }, headers: SAME });
+        assert.strictEqual(api.status, 422, 'the API opens an unanswered removal request as a ticket');
+        assert.strictEqual(api.json().code, 'ticket.invalid');
+        const answeredApi = await t.get('/api/v1/tickets', { as: lee, json: { subject, message: message.replace('Message link or quote:', 'Message link or quote: https://openvibe.chat/archive/m/7') }, headers: SAME });
+        assert.strictEqual(answeredApi.status, 201, 'the API refuses an answered removal request');
+        const dotTicket = await t.get('/tickets', { as: lee, form: { site: '', subject: 'A dot', message: '.', page_url: '' }, headers: SAME });
+        assert.strictEqual(dotTicket.status, 303, 'a message that is not the removal form is refused by it');
         const sameLine = message.replace('Message link or quote:', 'Message link or quote: https://openvibe.chat/archive/m/9');
         assert.strictEqual((await t.get('/tickets', { as: lee, form: { site: '', subject, message: sameLine, page_url: '' }, headers: SAME })).status, 303, 'an answer on the question line is refused');
         const filled = message.replace('Message link or quote:\n', 'Message link or quote:\nhttps://openvibe.chat/archive/m/123\n');

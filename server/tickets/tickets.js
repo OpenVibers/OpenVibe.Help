@@ -33,6 +33,30 @@ function cleanText(value, max) {
 }
 
 /**
+ * The chat-removal request (/tickets/new?topic=chat-removal) starts with its questions in the message, so the form's
+ * "required" never stops it. Sent back with nothing but those questions it is no request at all, through the form or
+ * the API alike. Only letters and digits are compared, so spacing, case, punctuation, a lone "." or "-" for an
+ * answer, joined lines or a deleted question still read as unanswered; any answer, on its own line or after its
+ * question, is a request.
+ */
+const CHAT_REMOVAL = {
+    subject: 'Remove a message from the public chat archive',
+    message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
+};
+const lettersOf = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const CHAT_REMOVAL_LINES = CHAT_REMOVAL.message.split('\n').map(lettersOf).filter(Boolean).sort((a, b) => b.length - a.length);
+function unansweredRemoval(message) {
+    let rest = lettersOf(message);
+    let asked = false;
+    for (const line of CHAT_REMOVAL_LINES) {
+        if (!rest.includes(line)) continue;
+        asked = true;
+        rest = rest.split(line).join('');
+    }
+    return asked && !rest;
+}
+
+/**
  * Check a new ticket. Answers { ok, fields } or { ok: false, code, detail } — one shape for the form (which
  * re-renders with the message) and the API (which sends it as problem+json).
  */
@@ -47,6 +71,7 @@ function validateNew({ site, subject, message, pageUrl }, { sites = null } = {})
     if (!fields.subject) return { ok: false, code: 'ticket.invalid', detail: 'subject: what is this about? (1 to 160 characters)' };
     if (fields.message.length > LIMITS.body) return { ok: false, code: 'ticket.invalid', detail: `message: at most ${LIMITS.body} characters` };
     if (!fields.message) return { ok: false, code: 'ticket.invalid', detail: 'message: tell us what happened (1 to 10000 characters)' };
+    if (unansweredRemoval(fields.message)) return { ok: false, code: 'ticket.invalid', detail: 'Add the message link or quote, and why it should come down, then send it.' };
     if (fields.pageUrl.length > LIMITS.pageUrl) return { ok: false, code: 'ticket.invalid', detail: `page_url: at most ${LIMITS.pageUrl} characters` };
     if (sites && fields.site && !sites.has(fields.site)) return { ok: false, code: 'ticket.invalid', detail: 'site: pick one of the OpenVibe sites, or leave it empty' };
     fields.pageUrl = fields.pageUrl || null;
@@ -102,4 +127,4 @@ const toWireMessage = (row) => ({
     created_at: row.created_at,
 });
 
-module.exports = { STATES, DEFAULT_STATE, LIMITS, isTicketId, cleanText, validateNew, validateMessage, isState, pageLink, toWire, toWireMessage };
+module.exports = { STATES, DEFAULT_STATE, LIMITS, CHAT_REMOVAL, isTicketId, cleanText, validateNew, validateMessage, isState, pageLink, toWire, toWireMessage };
