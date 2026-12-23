@@ -67,6 +67,8 @@ const ACCOUNT_WORDS = (() => {
     for (const [typed, found] of rows) for (const t of typed) map.set(t, found);
     return map;
 })();
+/** The phrase words that stand for two words the person typed (a verb and "password"), not for one written phrase. */
+const TWO_WORDS = new Set(['passwordchange']);
 const rewrite = (text) => ACCOUNT_PHRASES.reduce((s, [re, word]) => s.replace(re, word), norm(text));
 const termList = (q) => [...new Set((rewrite(q).match(/[a-z0-9]+/g) || []).filter(isTerm))];
 const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -113,9 +115,13 @@ function scoreArticle(article, q) {
     for (const t of terms) {
         const words = matchersFor(t);
         const has = (hay) => words.some((re) => re.test(hay));
-        if (has(question)) { score += 3; inQuestion++; }
-        if (has(answer)) score += 2;
-        if (has(site)) score += 1;
+        // "reset password" was two words that each counted; where the text says the phrase whole, it still counts
+        // twice, so "reset password live" does not drop the reset answer behind the go-live answers.
+        const pair = TWO_WORDS.has(t) ? new RegExp(formOf(t, true), 'i') : null;
+        const times = (hay) => (pair && pair.test(hay) ? 2 : 1);
+        if (has(question)) { score += 3 * times(question); inQuestion++; }
+        if (has(answer)) score += 2 * times(answer);
+        if (has(site)) score += 1 * times(site);
     }
     // Every term in the question itself: this is the question they meant to ask.
     if (inQuestion === terms.length && terms.length > 1) score += 4;

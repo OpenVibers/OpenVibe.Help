@@ -109,6 +109,12 @@ const FIXTURE = (() => {
             assert.strictEqual(hits[0].article.path, path, `"${q}" ranks ${hits[0].article.path} first`);
             assert.ok(!hits[1] || hits[0].score > hits[1].score, `"${q}" only ties ${hits[1] && hits[1].article.path} (${hits[0].score})`);
         }
+        // "reset" and "password" used to count as two words; one folded word must not lose to a word about a site.
+        for (const q of ['reset password live', 'password reset stream', 'reset password chat']) {
+            const hits = searchArticles(catalog, q, { limit: 5 });
+            assert.strictEqual(hits[0].article.path, path, `"${q}" ranks ${hits[0].article.path} (${hits[0].score}) above the password answer`);
+            assert.ok(hits[0].score > hits[1].score, `"${q}" only ties ${hits[1].article.path} (${hits[0].score})`);
+        }
         for (const q of ['change my password', 'new password']) {
             const api = (await t.get(`/api/v1/articles?q=${encodeURIComponent(q)}`)).json();
             assert.strictEqual(api.articles[0].url, path, `the JSON ranks ${api.articles[0].url} first for "${q}"`);
