@@ -158,6 +158,7 @@ both and they cannot drift apart. `llms.txt` lists the sites with their state. `
 | `/search?q=` | the help articles and the network, in two sections |
 | `/tickets/new`, `/tickets`, `/tickets/:id` | open a ticket, your tickets, one conversation (sign in required) |
 | `/staff` | the support queue (staff only) |
+| `/abuse` | where to report abuse and copyright problems (openvibe-shared/legal's addresses) and the rules, with OpenVibe.Connect's `/rules`; the DMCA registration and the Public Suffix List entry only once set |
 | `/updates` | the network changelog for this service |
 
 All of it is server-rendered through the OpenVibe Frame and works without JavaScript: the search box is a GET, the
@@ -195,7 +196,7 @@ and every route here is a person acting for themself or staff by their role clai
 See [.env.example](.env.example). Required in production: `OV_OAUTH_CLIENT_SECRET` (the `help` OAuth client on the
 Network), `BASE_URL`, `DATABASE_URL` and `DATABASE_DIRECT_URL`. Optional: `HELP_SEARCH_URL` (default
 `https://search.openvibe.network`), `HELP_SEARCH_LIMIT`, `HELP_SEARCH_TIMEOUT_MS`, `HELP_SEARCH_CACHE_MS`, the
-per-caller limits and Valkey. The database is the only required readiness check; the Network signing key, the OAuth
+per-caller limits, Valkey, and `HELP_DMCA_REGISTRATION` / `HELP_PSL_ENTRY` (shown on `/abuse` only when set, off by default). The database is the only required readiness check; the Network signing key, the OAuth
 client and Valkey are optional (the service says so, per check, on `/api/ready`).
 
 ## Data sources and their terms

@@ -9,6 +9,8 @@
 require('dotenv').config();
 const trim = (s) => String(s || '').replace(/\/+$/, '');
 const int = (v, def) => (Number.isFinite(parseInt(v, 10)) ? parseInt(v, 10) : def);
+/** The value, trimmed, when it has exactly this shape; otherwise '' (off). */
+const shaped = (v, re) => { const x = String(v == null ? '' : v).trim(); return re.test(x) ? x : ''; };
 
 function load(env = process.env) {
     const nodeEnv = env.NODE_ENV || 'development';
@@ -33,6 +35,15 @@ function load(env = process.env) {
         limits: {
             minute: Math.max(1, int(env.HELP_LIMITS_MINUTE, 120)),
             hour: Math.max(1, int(env.HELP_LIMITS_HOUR, 3000)),
+        },
+
+        // The public /abuse page (plan 111). Both are off until the owner has filed them and sets them here: the DMCA
+        // agent's U.S. Copyright Office registration number (DMCA-<digits>) and the Public Suffix List entry for
+        // OpenVibe's share domain (a domain name, e.g. openvibe.link). A value of any other shape stays off, so the
+        // page never states a filing it cannot show the real number for.
+        abuse: {
+            dmcaRegistration: shaped(env.HELP_DMCA_REGISTRATION, /^DMCA-\d{4,12}$/),
+            pslEntry: shaped(String(env.HELP_PSL_ENTRY || '').toLowerCase(), /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/),
         },
 
         // PostgreSQL (ADR-035): DATABASE_URL serves (PgBouncer), DATABASE_DIRECT_URL migrates (owner role). In
