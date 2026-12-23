@@ -35,10 +35,14 @@ function cleanText(value, max) {
 /**
  * The chat-removal request (/tickets/new?topic=chat-removal) starts with its questions in the message, so the form's
  * "required" never stops it. Sent back with nothing added to those questions it is no request at all, through the
- * form or the API alike. The message is compared word by word (letters and digits, any case): when every word in it
- * is a word of the questions, in their order, nothing was answered, however much was deleted (a whole question, an
- * example in brackets, a colon) and whatever spacing or punctuation (a lone "." or "-") was typed. Any word of the
- * person's own, or a question's words moved under another, is an answer.
+ * form or the API alike.
+ *
+ * The form is a row of pieces: its first line, each question, and each example in brackets (REMOVAL_PIECES). Only
+ * letters and digits are compared, so spacing, case, punctuation (a lone "." or "-", a deleted colon, full stop or
+ * the dot in "OpenVibe.Chat") and joined lines change nothing. The message is unanswered when it is some of those
+ * whole pieces, in the form's order, and nothing else: deleting a question, an example or every word leaves it
+ * unanswered. Text of the person's own is an answer, even when it reuses the form's words ("Please remove a message
+ * from the archive. It is mine.") or sits under a question ("It is mine.").
  *
  * Only a message that is still that form is refused: one that keeps at least REMOVAL_MIN_WORDS of its words, or any
  * of them under the form's own subject. A short question of the same words under a subject of the person's own
@@ -48,24 +52,23 @@ const CHAT_REMOVAL = {
     subject: 'Remove a message from the public chat archive',
     message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
 };
+const lettersOf = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const wordsOf = (text) => String(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-const REMOVAL_WORDS = wordsOf(CHAT_REMOVAL.message);
-const REMOVAL_SUBJECT = wordsOf(CHAT_REMOVAL.subject).join(' ');
+/** The form split at its line breaks, brackets and colons: the parts a person may delete whole. */
+const REMOVAL_PIECES = CHAT_REMOVAL.message.split(/[\n():]/).map(lettersOf).filter(Boolean);
+const REMOVAL_SUBJECT = lettersOf(CHAT_REMOVAL.subject);
 const REMOVAL_MIN_WORDS = 8;
-/** True when `words` are the form's words in the form's order, some perhaps left out, and nothing else. */
-function onlyRemovalWords(words) {
-    let at = 0;
-    for (const word of words) {
-        while (at < REMOVAL_WORDS.length && REMOVAL_WORDS[at] !== word) at += 1;
-        if (at === REMOVAL_WORDS.length) return false;
-        at += 1;
+/** True when `text` (letters and digits only) is some of the form's pieces, in the form's order, and nothing else. */
+function onlyRemovalPieces(text, at = 0, from = 0) {
+    if (at === text.length) return true;
+    for (let i = from; i < REMOVAL_PIECES.length; i += 1) {
+        if (text.startsWith(REMOVAL_PIECES[i], at) && onlyRemovalPieces(text, at + REMOVAL_PIECES[i].length, i + 1)) return true;
     }
-    return true;
+    return false;
 }
 function unansweredRemoval(subject, message) {
-    const words = wordsOf(message);
-    if (!onlyRemovalWords(words)) return false;
-    return words.length >= REMOVAL_MIN_WORDS || wordsOf(subject).join(' ') === REMOVAL_SUBJECT;
+    if (!onlyRemovalPieces(lettersOf(message))) return false;
+    return wordsOf(message).length >= REMOVAL_MIN_WORDS || lettersOf(subject) === REMOVAL_SUBJECT;
 }
 
 /**

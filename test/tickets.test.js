@@ -529,6 +529,8 @@ const SUBJECT = 'Nothing happens when I press Go Live';
             ['only the why example deleted', message.replace(' (it is mine, about me, private information, or illegal)', '')],
             ['every example in brackets deleted', message.replace(/ \([^)]*\)/g, '')],
             ['every question but one deleted', 'Message link or quote:'],
+            ['only the dot in OpenVibe.Chat deleted', message.replace('OpenVibe.Chat', 'OpenVibeChat')],
+            ['the dot in OpenVibe.Chat replaced by a space', message.replace('OpenVibe.Chat', 'OpenVibe Chat')],
         ]) {
             assert.notStrictEqual(touched, message, `${what}: the test did not change the message`);
             const r = await t.get('/tickets', { as: lee, form: { site: 'openvibe.chat', subject, message: touched, page_url: '' }, headers: SAME });
@@ -540,6 +542,14 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         const question = { site: '', subject: 'A question about the chat archive', message: 'Message link or quote?', page_url: '' };
         assert.strictEqual((await t.get('/tickets', { as: lee, form: question, headers: SAME })).status, 303, 'a short question of the same words is refused by the form');
         assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: { subject: question.subject, message: question.message }, headers: SAME })).status, 201, 'a short question of the same words is refused by the API');
+        // A request of the person's own that happens to reuse the form's words, in the form's order, is a ticket.
+        const ownRequest = { site: '', subject: 'My archived post', message: 'Please remove a message from the archive. It is mine.', page_url: 'https://openvibe.chat/archive/m/42' };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: ownRequest, headers: SAME })).status, 303, 'a request in the form\'s words is refused by the form');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: ownRequest, headers: SAME })).status, 201, 'a request in the form\'s words is refused by the API');
+        // The form with the dot in OpenVibe.Chat deleted is still the form, under a subject of the person's own too.
+        const noDot = { subject: 'My archived post', message: message.replace('OpenVibe.Chat', 'OpenVibeChat') };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: { ...noDot, site: '', page_url: '' }, headers: SAME })).status, 422, 'the form without one dot is opened as a ticket');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: noDot, headers: SAME })).status, 422, 'the API opens the form without one dot as a ticket');
         // An answer made of the form's own words, written under the question it answers, is an answer.
         const ownWords = message.replace('(it is mine, about me, private information, or illegal):\n', '(it is mine, about me, private information, or illegal):\nIt is mine.\n');
         assert.strictEqual((await t.get('/tickets', { as: lee, form: { site: '', subject, message: ownWords, page_url: '' }, headers: SAME })).status, 303, 'an answer in the form\'s own words is refused');
