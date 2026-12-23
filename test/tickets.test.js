@@ -558,6 +558,19 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         const leadOnly = { subject: 'My archived post', message: message.split('\n')[0] };
         assert.strictEqual((await t.get('/tickets', { as: lee, form: { ...leadOnly, site: '', page_url: '' }, headers: SAME })).status, 422, 'the form\'s first line alone is opened as a ticket');
         assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: leadOnly, headers: SAME })).status, 422, 'the API opens the form\'s first line alone as a ticket');
+        // Under the form's own subject, with page_url blank, the first line with words deleted and every question
+        // deleted is still the form: it leaves staff no link, quote or reason.
+        const lead = message.split('\n')[0];
+        for (const [what, cut] of [
+            ['everything after "Please" deleted', 'Please'],
+            ['everything after "Please remove" deleted', 'Please remove'],
+            ['the first line with "chat" and "OpenVibe.Chat" deleted', 'Please remove a public message from the archive.'],
+            ['the first line\'s last word deleted', lead.replace(' archive.', '')],
+        ]) {
+            assert.notStrictEqual(cut, lead, `${what}: the test did not change the first line`);
+            assert.strictEqual((await t.get('/tickets', { as: lee, form: { site: '', subject, message: cut, page_url: '' }, headers: SAME })).status, 422, `${what}: the form opens a ticket of the form's subject and first-line words`);
+            assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: { subject, message: cut }, headers: SAME })).status, 422, `${what}: the API opens a ticket of the form's subject and first-line words`);
+        }
         // The form with the dot in OpenVibe.Chat deleted is still the form, under a subject of the person's own too.
         const noDot = { subject: 'My archived post', message: message.replace('OpenVibe.Chat', 'OpenVibeChat') };
         assert.strictEqual((await t.get('/tickets', { as: lee, form: { ...noDot, site: '', page_url: '' }, headers: SAME })).status, 422, 'the form without one dot is opened as a ticket');

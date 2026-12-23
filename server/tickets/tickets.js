@@ -46,9 +46,10 @@ function cleanText(value, max) {
  * word deleted too). Text of the person's own is an answer, even when it reuses the form's words ("Please remove a
  * message from the archive. It is mine.") or sits under a question ("It is mine.").
  *
- * A message of the first line's words alone, with none of a question or example, is a request in the person's own
- * words ("Please remove a public message from the archive.") unless it is the whole first line: only the questions
- * make a message the form, so the first line loses words only beside one of them.
+ * A message of the first line's words alone, with none of a question or example, under a subject of the person's own
+ * is a request in their own words ("Please remove a public message from the archive.") unless it is the whole first
+ * line. Under the form's own subject it is the form with words deleted (only "Please" left), whatever page_url says:
+ * the subject and the message then say nothing of the person's own.
  *
  * Only a message that is still that form is refused: one that keeps at least REMOVAL_MIN_WORDS of its words, or any
  * of them under the form's own subject. A short question of the same words under a subject of the person's own
@@ -74,15 +75,16 @@ const REMOVAL_SUBJECT = lettersOf(CHAT_REMOVAL.subject);
 const REMOVAL_MIN_WORDS = 8;
 /**
  * True when `text` (letters and digits only) is some of REMOVAL_UNITS, in their order, and nothing else, with at least
- * one unit of a question or example in it; or is the whole first line, or nothing.
+ * one unit of a question or example in it (or, when `leadAlone`, of the first line only); or is the whole first line,
+ * or nothing.
  */
-function onlyRemovalUnits(text) {
+function onlyRemovalUnits(text, leadAlone) {
     if (text.length > REMOVAL_LETTERS) return false;
     if (text === '' || text === REMOVAL_LEAD_LETTERS) return true;
     const seen = new Set();
     // `late`: a unit after the first line (a question or an example) is already part of the match.
     const from = (at, unit, late) => {
-        if (at === text.length) return late;
+        if (at === text.length) return late || leadAlone;
         if (unit === REMOVAL_UNITS.length) return false;
         const key = (at * REMOVAL_UNITS.length + unit) * 2 + (late ? 1 : 0);
         if (seen.has(key)) return false;
@@ -94,8 +96,9 @@ function onlyRemovalUnits(text) {
     return from(0, 0, false);
 }
 function unansweredRemoval(subject, message) {
-    if (!onlyRemovalUnits(lettersOf(message))) return false;
-    return wordsOf(message).length >= REMOVAL_MIN_WORDS || lettersOf(subject) === REMOVAL_SUBJECT;
+    const formSubject = lettersOf(subject) === REMOVAL_SUBJECT;
+    if (!onlyRemovalUnits(lettersOf(message), formSubject)) return false;
+    return formSubject || wordsOf(message).length >= REMOVAL_MIN_WORDS;
 }
 
 /**
