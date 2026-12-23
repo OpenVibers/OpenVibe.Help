@@ -46,6 +46,10 @@ function cleanText(value, max) {
  * word deleted too). Text of the person's own is an answer, even when it reuses the form's words ("Please remove a
  * message from the archive. It is mine.") or sits under a question ("It is mine.").
  *
+ * A message of the first line's words alone, with none of a question or example, is a request in the person's own
+ * words ("Please remove a public message from the archive.") unless it is the whole first line: only the questions
+ * make a message the form, so the first line loses words only beside one of them.
+ *
  * Only a message that is still that form is refused: one that keeps at least REMOVAL_MIN_WORDS of its words, or any
  * of them under the form's own subject. A short question of the same words under a subject of the person's own
  * ("Message link or quote?") is a ticket like any other.
@@ -63,22 +67,31 @@ const wordsOf = (text) => String(text).toLowerCase().split(/[^\p{L}\p{N}]+/u).fi
 const REMOVAL_UNITS = CHAT_REMOVAL.message.split(/(\([^)]*\))/).flatMap((part) => (
     part.startsWith('(') ? [lettersOf(part)] : wordsOf(part))).filter(Boolean);
 const REMOVAL_LETTERS = REMOVAL_UNITS.join('').length;
+/** The first line's units come first in REMOVAL_UNITS; REMOVAL_LEAD is how many, REMOVAL_LEAD_LETTERS all of them. */
+const REMOVAL_LEAD = wordsOf(CHAT_REMOVAL.message.split('\n')[0]).length;
+const REMOVAL_LEAD_LETTERS = REMOVAL_UNITS.slice(0, REMOVAL_LEAD).join('');
 const REMOVAL_SUBJECT = lettersOf(CHAT_REMOVAL.subject);
 const REMOVAL_MIN_WORDS = 8;
-/** True when `text` (letters and digits only) is some of REMOVAL_UNITS, in their order, and nothing else. */
+/**
+ * True when `text` (letters and digits only) is some of REMOVAL_UNITS, in their order, and nothing else, with at least
+ * one unit of a question or example in it; or is the whole first line, or nothing.
+ */
 function onlyRemovalUnits(text) {
     if (text.length > REMOVAL_LETTERS) return false;
+    if (text === '' || text === REMOVAL_LEAD_LETTERS) return true;
     const seen = new Set();
-    const from = (at, unit) => {
-        if (at === text.length) return true;
+    // `late`: a unit after the first line (a question or an example) is already part of the match.
+    const from = (at, unit, late) => {
+        if (at === text.length) return late;
         if (unit === REMOVAL_UNITS.length) return false;
-        const key = at * REMOVAL_UNITS.length + unit;
+        const key = (at * REMOVAL_UNITS.length + unit) * 2 + (late ? 1 : 0);
         if (seen.has(key)) return false;
         seen.add(key);
         const piece = REMOVAL_UNITS[unit];
-        return (text.startsWith(piece, at) && from(at + piece.length, unit + 1)) || from(at, unit + 1);
+        return (text.startsWith(piece, at) && from(at + piece.length, unit + 1, late || unit >= REMOVAL_LEAD))
+            || from(at, unit + 1, late);
     };
-    return from(0, 0);
+    return from(0, 0, false);
 }
 function unansweredRemoval(subject, message) {
     if (!onlyRemovalUnits(lettersOf(message))) return false;

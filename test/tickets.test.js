@@ -549,6 +549,15 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         const ownRequest = { site: '', subject: 'My archived post', message: 'Please remove a message from the archive. It is mine.', page_url: 'https://openvibe.chat/archive/m/42' };
         assert.strictEqual((await t.get('/tickets', { as: lee, form: ownRequest, headers: SAME })).status, 303, 'a request in the form\'s words is refused by the form');
         assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: ownRequest, headers: SAME })).status, 201, 'a request in the form\'s words is refused by the API');
+        // A request of eight of the first line's words, with the message link in page_url, is a request: only the
+        // questions make a message the form.
+        const homeAddress = { site: '', subject: 'My home address is visible', message: 'Please remove a public message from the archive.', page_url: 'https://openvibe.chat/archive/m/43' };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: homeAddress, headers: SAME })).status, 303, 'a request of the first line\'s words is refused by the form');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: homeAddress, headers: SAME })).status, 201, 'a request of the first line\'s words is refused by the API');
+        // The whole first line alone, with every question deleted, is still the form.
+        const leadOnly = { subject: 'My archived post', message: message.split('\n')[0] };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: { ...leadOnly, site: '', page_url: '' }, headers: SAME })).status, 422, 'the form\'s first line alone is opened as a ticket');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: leadOnly, headers: SAME })).status, 422, 'the API opens the form\'s first line alone as a ticket');
         // The form with the dot in OpenVibe.Chat deleted is still the form, under a subject of the person's own too.
         const noDot = { subject: 'My archived post', message: message.replace('OpenVibe.Chat', 'OpenVibeChat') };
         assert.strictEqual((await t.get('/tickets', { as: lee, form: { ...noDot, site: '', page_url: '' }, headers: SAME })).status, 422, 'the form without one dot is opened as a ticket');
