@@ -524,7 +524,7 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         for (const name of ['help_tickets', 'help_messages']) assert.ok(tables.includes(name), `${name} is missing (have ${tables.join(', ')})`);
         const rows = await t.ctx.s.db.many('SELECT * FROM help_tickets WHERE subject = $1', [SUBJECT]);
         assert.strictEqual(rows.length, 1);
-        assert.deepStrictEqual(Object.keys(rows[0]).sort(), ['created_at', 'id', 'page_url', 'requester', 'site', 'state', 'subject', 'updated_at']);
+        assert.deepStrictEqual(Object.keys(rows[0]).sort(), ['created_at', 'id', 'page_url', 'requester', 'safety_reason', 'safety_report', 'site', 'state', 'subject', 'updated_at']);
         assert.match(rows[0].id, TKT);
         assert.match(rows[0].requester, /^user:usr_/);
         assert.ok(['open', 'waiting', 'solved'].includes(rows[0].state), `unexpected state ${rows[0].state}`);

@@ -67,6 +67,8 @@ async function createApp(opts = {}) {
     const ctx = { config, s, keys, sso, principal, catalog, search, terms, log };
     // The articles in OpenVibe.Search (./search-index.js), swept on its own timer once server/index.js starts it.
     ctx.searchIndex = opts.searchIndex || createSearchIndex({ config, s, catalog, log });
+    // A ticket about safety is sent on to Network's report queue as the person (./tickets/safety.js, plan 110).
+    ctx.safety = require('./tickets/safety').createSafetyReports({ config, fetchImpl, log });
 
     // Account export and deletion (ADR-033, ./identity/account-data.js): the two tables that hold a person's rows.
     // The sender posts to Network's internal export/deletion routes with this service's own client-credentials token;

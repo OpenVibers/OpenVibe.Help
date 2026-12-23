@@ -51,6 +51,14 @@ function load(env = process.env) {
             cacheMs: Math.max(0, int(env.HELP_SEARCH_CACHE_MS, 5 * 60_000)),
         },
 
+        // Safety reports (plan 110, server/tickets/safety.js): the form's "Is it about safety?" and the API's
+        // safety_reason, sent on to Network's POST /api/v1/me/reports as a site report. Off unless HELP_SAFETY_REPORTS
+        // is on; with it off the choice is not shown and a posted safety_reason is ignored.
+        safetyReports: {
+            enabled: /^(1|true|on|yes)$/i.test(String(env.HELP_SAFETY_REPORTS || '').trim()),
+            timeoutMs: Math.max(500, int(env.HELP_SAFETY_REPORTS_TIMEOUT_MS, 5000)),
+        },
+
         // OpenVibe.Network: SSO (OAuth2 authorization server with PKCE) and its JWKS. The status page is the network's
         // own public read of every service's readiness (https://openvibe.network/status); a site page links to it
         // instead of inventing a state of its own.

@@ -58,7 +58,8 @@ Services and packages it calls, with the environment variables that point at the
 
 - **OpenVibe.Network** — sign-in, token exchange, refresh and revoke, and the JWKS: `OV_NETWORK_URL`,
   `OV_NETWORK_INTERNAL_URL`, `OV_NETWORK_ISSUER`, `OV_OAUTH_CLIENT_ID` (`help`), `OV_OAUTH_CLIENT_SECRET`,
-  `OV_OAUTH_REDIRECT_URI`, `OV_SESSION_AUDIENCE`; tokens it accepts are for `HELP_AUDIENCE` (`openvibe.help`).
+  `OV_OAUTH_REDIRECT_URI`, `OV_SESSION_AUDIENCE`; tokens it accepts are for `HELP_AUDIENCE` (`openvibe.help`). Safety
+  tickets go to `POST /api/v1/me/reports` there when `HELP_SAFETY_REPORTS` is on (`HELP_SAFETY_REPORTS_TIMEOUT_MS`).
 - **OpenVibe.Search** — the public query API: `HELP_SEARCH_URL` (default `https://search.openvibe.network`),
   `HELP_SEARCH_LIMIT`, `HELP_SEARCH_TIMEOUT_MS`, `HELP_SEARCH_CACHE_MS`.
 - **OpenVibe.Events** — where the two account topics are subscribed at boot: `HELP_EVENTS_URL` (or `EVENTS_URL`),
@@ -138,6 +139,11 @@ page is the conversation; a reply stays there.
 - Replies show on the ticket's page under Your tickets; they are not sent by email. Help has no mail path, and the
   ticket pages, the API guide (`/docs`) and `llms.txt` say that one sentence (`REPLY_WHERE` in
   `server/tickets/tickets.js`).
+- **Safety** (plan 110, off unless `HELP_SAFETY_REPORTS` is on): the form asks "Is it about safety?" (the API takes
+  `safety_reason`). A safety ticket needs a site; it is saved, then sent on to Network's `POST /api/v1/me/reports` as a
+  site report (`site`, `reason`, the first 2000 characters as `detail`, an http(s) `page_url`, `help_ticket`) with the
+  person's own token, into the one queue moderators read. `help_tickets.safety_report` records `sent`, `not_sent` or
+  `unconfirmed` (`migrations/0007_ticket_safety.sql`), and the ticket page says which (`server/tickets/safety.js`).
 
 Tables (`migrations/0002_tickets.sql`): `help_tickets` (`tkt_<ULID>`, requester subject, site, subject, state,
 `page_url`, created/updated) and `help_messages` (`ticket id, author subject, role person|staff, body, created_at`).
@@ -175,7 +181,7 @@ their Network role claim. Writes made with the session cookie must be same-origi
 | `GET /sites` | anyone | the whole catalog with each site's state, one line and source |
 | `GET /sites/:id` | anyone | one site: pillars, FAQ (with article URLs), where it lives, its source |
 | `GET /articles?q=` | anyone | the generated articles; `?q=` ranks them |
-| `POST /tickets` | a person | open a ticket (`{ site?, subject, message, page_url? }`) → 201 `tkt_<ULID>` |
+| `POST /tickets` | a person | open a ticket (`{ site?, subject, message, page_url?, safety_reason? }`) → 201 `tkt_<ULID>` |
 | `GET /tickets` | a person | your tickets, newest first (`?limit=&before=`) |
 | `GET /tickets/:id` | a person | one ticket and its conversation (staff may read any; anyone else 404) |
 | `POST /tickets/:id/messages` | a person | reply (`{ message }`); a staff reply is marked `staff` |

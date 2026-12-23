@@ -13,17 +13,20 @@ const { DEFAULT_STATE } = require('./tickets');
 const LIMIT_MAX = 100;
 const clampLimit = (n, def = 20) => Math.min(LIMIT_MAX, Math.max(1, Number.parseInt(n, 10) || def));
 
-const COLS = 'id, requester, site, subject, state, page_url, created_at, updated_at';
+const COLS = 'id, requester, site, subject, state, page_url, safety_reason, safety_report, created_at, updated_at';
 
-/** Create a ticket and its first message in one transaction: a ticket is never empty. */
-async function create(s, { requester, site, subject, pageUrl, body, role = 'person' }) {
+/**
+ * Create a ticket and its first message in one transaction: a ticket is never empty. A safety ticket (plan 110) is
+ * saved with its reason and safety_report 'pending' before its report is sent (server/tickets/safety.js).
+ */
+async function create(s, { requester, site, subject, pageUrl, body, role = 'person', safetyReason = null }) {
     return s.tx(async () => {
         const at = s.iso();
         const id = s.newId('tkt');
         await s.db.query(
-            `INSERT INTO help_tickets (id, requester, site, subject, state, page_url, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`,
-            [id, requester, site || '', subject, DEFAULT_STATE, pageUrl || null, at]);
+            `INSERT INTO help_tickets (id, requester, site, subject, state, page_url, safety_reason, safety_report, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
+            [id, requester, site || '', subject, DEFAULT_STATE, pageUrl || null, safetyReason || null, safetyReason ? 'pending' : null, at]);
         await s.db.query(
             'INSERT INTO help_messages (id, ticket_id, author, role, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
             [s.newId('msg'), id, requester, role, body, at]);

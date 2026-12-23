@@ -1,0 +1,163 @@
+'use strict';
+/**
+ * The ticket's "Safety" topic (plan 110, server/tickets/safety.js): with HELP_SAFETY_REPORTS on, a ticket the person
+ * marks as about safety is also sent on to Network's POST /api/v1/me/reports as a site report, with the person's own
+ * token, from the form and from the API alike. Off by default: no choice on the form and nothing sent. Every answer
+ * that is not a site report on file (a refusal, a 5xx, no answer in time, a 401, a session that changed hands) is
+ * recorded as such on the ticket and never shown as sent.
+ */
+const assert = require('assert');
+const { boot, check, done } = require('./helpers/boot');
+
+const SAME = { 'sec-fetch-site': 'same-origin' };
+const TKT = /^\/tickets\/(tkt_[0-9A-HJKMNP-TV-Z]{26})$/;
+const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', message: 'They follow me into every stream chat.', page_url: 'https://openvibe.live/watch/42', safety_reason: 'harassment' };
+
+(async () => {
+    const off = await boot();
+    const offKim = off.network.addUser('kim');
+
+    await check('off by default: no safety choice on the form, and a posted safety_reason sends nothing', async () => {
+        assert.strictEqual(off.config.safetyReports.enabled, false);
+        const form = await off.get('/tickets/new', { as: offKim });
+        assert.strictEqual(form.status, 200, form.text);
+        assert.ok(!form.text.includes('name="safety_reason"'), 'no safety field while off');
+        const made = await off.get('/tickets', { as: offKim, form: FORM, headers: SAME });
+        assert.strictEqual(made.status, 303, made.text);
+        const api = await off.get('/api/v1/tickets', { as: offKim, json: { ...FORM }, headers: SAME });
+        assert.strictEqual(api.status, 201, api.text);
+        assert.strictEqual(api.json().safety, null);
+        assert.strictEqual(off.network.state.reports.length, 0, 'nothing reached Network');
+        assert.ok(!off.network.requests.some((r) => r.path === '/api/v1/me/reports'), 'no request to the report route');
+    });
+    await off.close();
+
+    const t = await boot({ env: { HELP_SAFETY_REPORTS: '1', HELP_SAFETY_REPORTS_TIMEOUT_MS: '600' } });
+    const kim = t.network.addUser('kim');
+    const lee = t.network.addUser('lee');
+    const rowOf = (id) => t.ctx.s.db.maybe('SELECT safety_reason, safety_report FROM help_tickets WHERE id = $1', [id]);
+    const openByForm = async (form, o = {}) => {
+        const made = await t.get('/tickets', { as: o.cookie ? undefined : kim, cookie: o.cookie, form, headers: SAME });
+        assert.strictEqual(made.status, 303, made.text);
+        const id = TKT.exec(made.headers.get('location'))[1];
+        return { id, row: await rowOf(id), page: await t.get(`/tickets/${id}`, { as: kim }) };
+    };
+
+    await check('on: the form offers the choice in plain words, every reason Network takes', async () => {
+        const form = await t.get('/tickets/new', { as: kim });
+        assert.ok(form.text.includes('<label for="safety_reason">Is it about safety?</label>'), form.text);
+        for (const r of ['spam', 'harassment', 'impersonation', 'explicit', 'scam', 'other']) assert.ok(form.text.includes(`<option value="${r}">`), r);
+        assert.ok(form.text.includes('<option value="">No</option>'));
+    });
+
+    await check('a safety ticket from the form is filed with Network as a site report, as the person', async () => {
+        const { id, row, page } = await openByForm(FORM);
+        assert.deepStrictEqual(row, { safety_reason: 'harassment', safety_report: 'sent' });
+        assert.strictEqual(t.network.state.reports.length, 1);
+        const sent = t.network.state.reports[0];
+        assert.strictEqual(sent.by, kim.subject, 'with kim\'s own token');
+        assert.deepStrictEqual(sent.body, { site: 'openvibe.live', reason: 'harassment', detail: FORM.message, page_url: FORM.page_url, help_ticket: id });
+        assert.ok(page.text.includes('Safety: Harassment or bullying. Sent to the people who review safety reports.'), page.text);
+    });
+
+    await check('a safety ticket needs a site and a known reason; nothing is saved or sent otherwise', async () => {
+        const before = t.network.state.reports.length;
+        const noSite = await t.get('/tickets', { as: kim, form: { ...FORM, site: '' }, headers: SAME });
+        assert.strictEqual(noSite.status, 422);
+        assert.ok(noSite.text.includes('a safety report is about one OpenVibe site'), noSite.text);
+        assert.ok(noSite.text.includes('<option value="harassment" selected>'), 'the choice is kept');
+        const bad = await t.get('/api/v1/tickets', { as: kim, json: { ...FORM, safety_reason: 'rude' }, headers: SAME });
+        assert.strictEqual(bad.status, 422);
+        assert.strictEqual(t.network.state.reports.length, before);
+        assert.strictEqual(Number((await t.ctx.s.db.maybe('SELECT count(*) AS n FROM help_tickets WHERE subject = $1', [FORM.subject])).n), 1, 'only the first ticket exists');
+    });
+
+    await check('a page that is not an http(s) address is left out, and the detail stays under Network\'s limits', async () => {
+        const long = 'é'.repeat(10000);
+        await openByForm({ ...FORM, page_url: 'javascript:alert(1)', message: long });
+        const sent = t.network.state.reports[t.network.state.reports.length - 1];
+        assert.strictEqual(sent.body.page_url, null);
+        assert.strictEqual(sent.body.detail.length, 2000);
+        assert.ok(sent.bytes < 16 * 1024, `the body fits Network's 16 kB (${sent.bytes})`);
+    });
+
+    await check('a refusal, a 5xx and an answer that is not a site report are never shown as sent', async () => {
+        for (const [answer, state, words] of [
+            [{ status: 400, body: { code: 'user_reports.site' } }, 'not_sent', 'It was not sent to the safety review'],
+            [{ status: 404, body: { code: 'user_reports.unknown_person' } }, 'not_sent', 'It was not sent to the safety review'],
+            [{ status: 503, body: {} }, 'unconfirmed', 'We could not confirm it reached the safety review'],
+            [{ status: 201, body: { created: true, report: { kind: 'person', target: 'usr_x' } } }, 'not_sent', 'It was not sent'],
+            [{ status: 200, body: 'not json' }, 'not_sent', 'It was not sent'],
+        ]) {
+            t.network.setReportAnswer(() => answer);
+            const { row, page } = await openByForm(FORM);
+            assert.strictEqual(row.safety_report, state, JSON.stringify(answer));
+            assert.ok(page.text.includes(words), `${JSON.stringify(answer)}: ${words}`);
+            assert.ok(!page.text.includes('Sent to the people who review'), 'not claimed as sent');
+        }
+        t.network.setReportAnswer(null);
+    });
+
+    await check('no answer in time: unconfirmed, the person is not kept waiting, and the late answer changes nothing', async () => {
+        let late = null;
+        t.network.setReportAnswer(() => new Promise((resolve) => { late = setTimeout(() => resolve({ status: 201, body: { created: true, report: { kind: 'site', site: 'openvibe.live' } } }), 1500); }));
+        const started = Date.now();
+        const { id, row } = await openByForm(FORM);
+        assert.ok(Date.now() - started < 1400, `answered after the timeout, not the late reply (${Date.now() - started} ms)`);
+        assert.strictEqual(row.safety_report, 'unconfirmed');
+        await new Promise((r) => setTimeout(r, 1200));
+        assert.strictEqual((await rowOf(id)).safety_report, 'unconfirmed', 'still unconfirmed after the late reply');
+        clearTimeout(late);
+        t.network.setReportAnswer(null);
+    });
+
+    await check('a 401 refreshes the session once and files as the same person', async () => {
+        const rt = 'rt_kim_safety';
+        t.network.state.refresh.set(rt, kim);
+        let first = true;
+        t.network.setReportAnswer(() => (first ? ((first = false), { status: 401, body: { code: 'auth.expired' } }) : null));
+        const before = t.network.state.reports.length;
+        const { row } = await openByForm(FORM, { cookie: `${t.signIn(kim)}; help_rt=${rt}` });
+        assert.strictEqual(row.safety_report, 'sent');
+        assert.strictEqual(t.network.state.reports.length, before + 1);
+        assert.strictEqual(t.network.state.reports[before].by, kim.subject);
+        t.network.setReportAnswer(null);
+    });
+
+    await check('a session that became someone else\'s on refresh files nothing in either name', async () => {
+        const rt = 'rt_lee_safety';
+        t.network.state.refresh.set(rt, lee);
+        t.network.setReportAnswer((_body, u) => (u.subject === kim.subject ? { status: 401, body: { code: 'auth.expired' } } : null));
+        const before = t.network.state.reports.length;
+        const { row } = await openByForm(FORM, { cookie: `${t.signIn(kim)}; help_rt=${rt}` });
+        assert.strictEqual(row.safety_report, 'not_sent');
+        assert.strictEqual(t.network.state.reports.length, before, 'no report as lee for kim\'s ticket');
+        t.network.setReportAnswer(null);
+    });
+
+    await check('the API does the same, with the Bearer token or the session', async () => {
+        const before = t.network.state.reports.length;
+        const bearer = await t.get('/api/v1/tickets', { bearer: t.network.userToken(lee), json: { ...FORM, safety_reason: 'scam' } });
+        assert.strictEqual(bearer.status, 201, bearer.text);
+        assert.deepStrictEqual(bearer.json().safety, { reason: 'scam', report: 'sent' });
+        const session = await t.get('/api/v1/tickets', { as: kim, json: { ...FORM, safety_reason: 'spam' }, headers: SAME });
+        assert.deepStrictEqual(session.json().safety, { reason: 'spam', report: 'sent' });
+        assert.deepStrictEqual(t.network.state.reports.slice(before).map((r) => [r.by, r.body.reason, r.body.help_ticket]),
+            [[lee.subject, 'scam', bearer.json().id], [kim.subject, 'spam', session.json().id]]);
+        const plain = await t.get('/api/v1/tickets', { as: kim, json: { ...FORM, safety_reason: '' }, headers: SAME });
+        assert.strictEqual(plain.json().safety, null, 'an ordinary ticket has no safety part');
+        assert.strictEqual(t.network.state.reports.length, before + 2);
+    });
+
+    await check('tickets opened before this change read as ordinary tickets', async () => {
+        const made = await t.get('/api/v1/tickets', { as: kim, json: { subject: 'Old', message: 'From before' }, headers: SAME });
+        await t.ctx.s.db.query('UPDATE help_tickets SET safety_reason = NULL, safety_report = NULL WHERE id = $1', [made.json().id]);
+        const page = await t.get(`/tickets/${made.json().id}`, { as: kim });
+        assert.strictEqual(page.status, 200);
+        assert.ok(!page.text.includes('Safety:'));
+        assert.strictEqual((await t.get(`/api/v1/tickets/${made.json().id}`, { as: kim })).json().safety, null);
+    });
+
+    await t.close();
+    done();
+})();
