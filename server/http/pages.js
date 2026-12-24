@@ -471,10 +471,7 @@ ${problem ? notice(problem, 'warn') : ''}
     // "Report a problem" in every site's footer (openvibe-shared footer.js) opens /tickets/new?site=<domain>&page=<url>:
     // the form starts with that site and page. A site Help does not know, or a page that is not an http(s) address of
     // at most 500 characters, is left blank; the page is stored as text and never fetched, as when typed.
-    const CHAT_REMOVAL = {
-        subject: 'Remove a message from the public chat archive',
-        message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
-    };
+    const { CHAT_REMOVAL } = tickets;
     const prefillOf = (path) => {
         const pre = ticketPrefillFromPath(path, { sites: catalog.byId });
         return { site: pre.site, pageUrl: pre.page, topic: pre.topic };
