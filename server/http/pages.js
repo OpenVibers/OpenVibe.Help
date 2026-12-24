@@ -31,6 +31,7 @@ const store = require('../tickets/store');
 const safety = require('../tickets/safety');
 const { compactTicketPath, ticketPrefillFromPath, ticketQuery } = require('../tickets/return-path');
 const { isStaff } = require('../tickets/staff');
+const guest = require('../tickets/guest');
 
 const SITE_NAME = 'OpenVibe.Help';
 const TAGLINE = 'Answers, support and a way to reach people.';
@@ -138,7 +139,8 @@ function createPageRoutes(ctx) {
         if (!signedIn(req)) {
             return html`<div class="card">${signInPrompt('To open a ticket', '/tickets/new')}
 ${ticketPromise(replies)}
-<p class="small muted">A ticket is one conversation with the people who run OpenVibe, kept in your account — not an inbox you lose. Signing in also lets you see and answer it later.</p></div>`;
+<p class="small muted">A ticket is one conversation with the people who run OpenVibe, kept in your account — not an inbox you lose. Signing in also lets you see and answer it later.</p>
+${config.guest.enabled ? html`<p><a class="sc-btn" href="/tickets/new#guest">Send it without an account</a></p>` : ''}</div>`;
         }
         return html`<div class="card">${ticketPromise(replies)}
 <p class="small muted">Signed in as <strong>${req.viewer.displayName || req.viewer.username || 'you'}</strong>.</p>
@@ -165,7 +167,7 @@ ${ticketPromise(replies)}
             lede: `Each answer comes from the site's own manifest, kept word for word, with a link back to where it was read: search every site or browse one by one, and open a ticket that stays one conversation.`,
             actions: signedIn(req)
                 ? [{ label: 'Your tickets', href: '/tickets' }, { label: 'Open a ticket', href: '/tickets/new', primary: true }]
-                : [{ label: 'Search the answers', href: '#search', primary: true }, { label: 'Sign in to open a ticket', href: '/auth/login?next=%2Ftickets%2Fnew' }],
+                : [{ label: 'Search the answers', href: '#search', primary: true }, config.guest.enabled ? { label: 'Open a ticket', href: '/tickets/new' } : { label: 'Sign in to open a ticket', href: '/auth/login?next=%2Ftickets%2Fnew' }],
             note: `Open source (AGPL-3.0). ${catalog.sites.length} sites in the catalog${live.length === catalog.sites.length ? ', every one live' : `: ${live.length} live, ${catalog.sites.length - live.length} still coming`}.`,
             html: `<dl class="help-stats">${stats.map(([dt, dd]) => `<div><dt>${dt}</dt><dd>${dd}</dd></div>`).join('')}</dl>`,
         });
@@ -390,14 +392,18 @@ ${network.ok
      * writes its refusal straight to the response, so it writes to a shim and the page renders its own 429 — a person
      * using the form should not be handed problem+json. The counters, the windows and the metric are the API's: the
      * form is the same action through another door, so it cannot be a way round the limit.
+     *
+     * `away` answers the refusal with a 303 to that page instead (with ?after=<seconds>), for an address that must
+     * never be rendered: a page at /t/<key> would carry the key in location, and the navbar's Sign in sends location.
      */
-    const budgeted = (name) => {
+    const budgeted = (name, { away = null } = {}) => {
         const limit = ctx.limits.budget(name);
         return (req, res, next) => {
             let settled = false;
             const refusal = (body) => {
                 let problem = null;
                 try { problem = JSON.parse(String(body)); } catch { problem = null; }
+                if (away) return res.redirect(303, `${away}?after=${Math.max(1, Number.parseInt(problem && problem.retry_after_seconds, 10) || 60)}`);
                 if (problem && problem.retry_after_seconds) res.set('Retry-After', String(problem.retry_after_seconds));
                 return page(req, res, {
                     title: 'Too many requests',
@@ -456,11 +462,17 @@ ${raw(icons.appHtml(x.appIcon, { size: 32 }))}
 </details>`;
     }
 
-    const ticketForm = ({ values = {}, problem = null } = {}) => html`<form class="card ticket-form" method="post" action="/tickets">
+    // `formId` makes it the form without an account (server/tickets/guest.js): its own action, its one-time id and an
+    // email field that may stay empty.
+    const ticketForm = ({ values = {}, problem = null, formId = null } = {}) => html`<form class="card ticket-form" method="post" action="${formId ? '/tickets/guest' : '/tickets'}"${formId ? raw(' id="guest"') : ''}>
+${formId ? html`<h2>Send it without an account</h2>
+<p class="small muted">No sign-in and no email needed. You get a private link to read the answer and write back: keep it, as nobody can send it to you again.</p>
+<input type="hidden" name="form" value="${formId}">` : ''}
 ${problem ? notice(problem, 'warn') : ''}
 <div class="field"><span class="field-label" id="site-label">Which site is this about?</span>${sitePicker(values.site || '')}
 <p class="small muted">Optional. Pick the OpenVibe site you were using, if it was one.</p></div>
-${config.safetyReports.enabled ? html`<div class="field"><label for="safety_reason">Is it about safety?</label><select id="safety_reason" name="safety_reason">
+${config.safetyReports.enabled && formId ? html`<p class="small muted">About safety? Sign in and send it from your account: a ticket without one cannot also go to the people who review safety reports.</p>` : ''}
+${config.safetyReports.enabled && !formId ? html`<div class="field"><label for="safety_reason">Is it about safety?</label><select id="safety_reason" name="safety_reason">
 <option value="">No</option>${safety.REASONS.map(([k, label]) => html`<option value="${k}"${values.safetyReason === k ? raw(' selected') : ''}>${label}</option>`)}</select>
 <p class="small muted">If someone or something on a site is unsafe, pick what kind and pick the site above. We also send the site, the page and the first ${safety.DETAIL_MAX} characters you write to the people who review safety reports.</p></div>` : ''}
 <div class="field"><label for="subject">Subject</label><input id="subject" name="subject" type="text" maxlength="${tickets.LIMITS.subject}" required value="${values.subject || ''}"></div>
@@ -468,8 +480,10 @@ ${config.safetyReports.enabled ? html`<div class="field"><label for="safety_reas
 <p class="small muted">Plain text, up to ${tickets.LIMITS.body} characters.</p></div>
 <div class="field"><label for="page_url">Page you were on</label><input id="page_url" name="page_url" type="text" maxlength="${tickets.LIMITS.pageUrl}" value="${values.pageUrl || ''}" placeholder="https://openvibe.example/some/page">
 <p class="small muted">Optional, and only useful if you have it: it is stored as text and never opened by us.</p></div>
-<p class="ticket-submit">${raw(kit.button({ label: 'Open the ticket', kind: 'primary' }))}</p>
-<p class="small"><a href="/tickets">Your tickets</a></p>
+${formId ? html`<div class="field"><label for="contact">Email (optional)</label><input id="contact" name="contact" type="email" maxlength="254" autocomplete="email" value="${values.contact || ''}">
+<p class="small muted">Only if you want staff to be able to write to you. Nothing is sent to it by itself.</p></div>` : ''}
+<p class="ticket-submit">${raw(kit.button({ label: formId ? 'Send it without an account' : 'Open the ticket', kind: 'primary' }))}</p>
+${formId ? '' : html`<p class="small"><a href="/tickets">Your tickets</a></p>`}
 </form>`;
 
     // "Report a problem" in every site's footer (openvibe-shared footer.js) opens /tickets/new?site=<domain>&page=<url>:
@@ -491,6 +505,13 @@ ${config.safetyReports.enabled ? html`<div class="field"><label for="safety_reas
         if (pre.topic === 'chat-removal') { pre.subject = CHAT_REMOVAL.subject; pre.message = CHAT_REMOVAL.message; }
         const replies = await measuredReplies();
         const back = returnPath(pre);
+        if (!signedIn(req) && config.guest.enabled) return page(req, res, {
+            title: 'Open a ticket', styles: ['kit.css'], css: ['css/site-picker.css'], scripts: ['site-picker.js'],
+            crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: 'New' }],
+            body: html`<h1>Open a ticket</h1>${signInPrompt('Sign in to keep the ticket in your OpenVibe account.', back)}
+${ticketForm({ values: pre, formId: guest.newFormId() })}
+${ticketPromise(replies)}`,
+        });
         if (!signedIn(req)) return page(req, res, {
             title: 'Open a ticket', crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: 'New' }],
             // The action first on a phone (12-09, UI note #121: the reply-time callouts pushed Sign in under the bottom bar).
@@ -535,6 +556,128 @@ ${ticketPromise(replies)}`,
             });
         }
         return res.redirect(303, `/tickets/${row.id}`);
+    });
+
+    // ── A ticket without an account (server/tickets/guest.js) ─
+    // The link /t/<key> swaps its key for a cookie and redirects, so the page itself (its address, the navbar's
+    // history, anything that reads location) only ever carries the ticket id. Opening an existing link does not
+    // depend on the switch, so turning it off strands nobody; only a new ticket does.
+    const GUEST_COOKIE = 'help_guest';
+    const guestCookie = { path: '/guest', httpOnly: true, sameSite: 'lax', secure: config.cookies.secure };
+    const guestKeyOf = (req) => (req.cookies && req.cookies[GUEST_COOKIE]) || '';
+    const guestHeaders = (res) => res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    const noGuestTicket = (req, res, status = 404) => page(req, res, {
+        title: 'No such ticket', crumbs: [{ label: 'Home', href: '/' }, { label: 'Not found' }],
+        body: html`<h1>This link opens no ticket</h1><p class="muted">It may be mistyped or cut short, or the person who has it turned it off. <a href="/tickets/new">Open a ticket</a>.</p>`,
+    }, status);
+
+    r.post('/tickets/guest', budgeted('help.ticket.guest'), async (req, res) => {
+        guestHeaders(res);
+        if (!config.guest.enabled) return noGuestTicket(req, res);
+        if (!sameSite(req, res, '/tickets/new')) return undefined;
+        const b = req.body || {};
+        const values = { site: b.site, subject: b.subject, message: b.message, pageUrl: b.page_url, contact: b.contact };
+        const again = (problem, status = 422) => page(req, res, {
+            title: 'Open a ticket', styles: ['kit.css'], css: ['css/site-picker.css'], scripts: ['site-picker.js'], crumbs: [{ label: 'Home', href: '/' }, { label: 'New' }],
+            body: html`<h1>Open a ticket</h1>${ticketForm({ values, problem, formId: guest.isFormId(b.form) ? b.form : guest.newFormId() })}`,
+        }, status);
+        if (!guest.isFormId(b.form)) return again('This form is out of date. Check it and send it again.');
+        const check = tickets.validateNew(values, { sites: new Set(catalog.sites.map((x) => x.id)) });
+        if (!check.ok) return again(check.detail);
+        const contact = guest.cleanContact(b.contact);
+        if (!contact.ok) return again(contact.detail);
+        const out = await guest.create(s, { form: b.form, ...check.fields, body: check.fields.message, contact: contact.contact, perHour: config.guest.perHour });
+        if (out.status === 'full') return page(req, res, {
+            title: 'Too many requests', body: html`<h1>Too many tickets without an account just now</h1>${notice('Nothing was saved. Try again in an hour, or sign in and send it from your account.', 'warn')}`,
+        }, 429);
+        if (out.status === 'sent') return page(req, res, {
+            title: 'Already sent', body: html`<h1>This ticket was already sent</h1><p class="muted">Its private link was shown when you sent it, and is not shown twice. Open it from where you kept it.</p>`,
+        });
+        res.cookie(GUEST_COOKIE, out.key, { ...guestCookie, maxAge: 30 * 24 * 60 * 60 * 1000 });
+        const link = `${base()}/t/${out.key}`;
+        return page(req, res, {
+            title: 'Ticket sent', crumbs: [{ label: 'Home', href: '/' }, { label: 'Ticket sent' }],
+            body: html`<h1>Ticket sent</h1>
+${notice(html`<strong>Keep this link now: it is shown only this once.</strong> It is the only way to read the answer and write back. Anyone who has it can read this ticket.`, 'warn')}
+<p class="card"><code class="guest-link">${link}</code></p>
+<p><a class="sc-btn sc-primary" href="/guest/${out.row.id}">Open your ticket</a></p>
+<p class="small muted">${tickets.REPLY_WHERE.replace('under Your tickets', 'at this link')}</p>`,
+        }, 201);
+    });
+
+    // /t/<key> only ever redirects. A page rendered there would have the key (or, for a link mistyped by one
+    // character, all but one character of it) in location, and the navbar's Sign in and its silent sign-in send
+    // location to /auth/login?next=…, which the access log keeps. A refusal and a link that opens nothing are pages
+    // at their own keyless addresses.
+    r.get('/guest/busy', (req, res) => {
+        guestHeaders(res);
+        const after = Math.min(3600, Math.max(1, Number.parseInt(req.query.after, 10) || 60));
+        res.set('Retry-After', String(after));
+        return page(req, res, {
+            title: 'Too many requests', crumbs: [{ label: 'Home', href: '/' }, { label: 'Too many requests' }],
+            body: html`<h1>Too many links opened just now</h1>${notice('This address opened more ticket links than it may for now. Wait a little, then open your link again: it still works.', 'warn')}`,
+        }, 429);
+    });
+    r.get('/guest/none', (req, res) => { guestHeaders(res); return noGuestTicket(req, res); });
+
+    r.get('/t/:key', (req, res, next) => { guestHeaders(res); next(); }, budgeted('help.guest.link', { away: '/guest/busy' }), async (req, res) => {
+        const row = await guest.open(s, req.params.key);
+        if (!row) return res.redirect(303, '/guest/none');
+        res.cookie(GUEST_COOKIE, req.params.key, { ...guestCookie, maxAge: 30 * 24 * 60 * 60 * 1000 });
+        return res.redirect(303, `/guest/${row.id}`);
+    });
+    // A link with more after the key (/t/<key>/…) would reach the 404 page at its own address: it opens nothing too.
+    r.get(/^\/t(\/|$)/, (req, res) => { guestHeaders(res); return res.redirect(303, '/guest/none'); });
+
+    /** The ticket this browser's link opens, only when it is the one in the address; else null. */
+    const guestTicket = async (req) => {
+        const row = tickets.isTicketId(req.params.id) ? await guest.open(s, guestKeyOf(req)) : null;
+        return row && row.id === req.params.id ? row : null;
+    };
+
+    r.get('/guest/:id', async (req, res) => {
+        guestHeaders(res);
+        const row = await guestTicket(req);
+        if (!row) return noGuestTicket(req, res);
+        const messages = await store.messages(s, row.id);
+        return page(req, res, {
+            title: row.subject, crumbs: [{ label: 'Home', href: '/' }, { label: truncate(row.subject, 50) }],
+            body: html`<h1>${row.subject}</h1>
+<p>${ticketBadge(row.state)} <span class="muted small">${row.site || 'not about one site'} · opened ${time(row.created_at)} · without an account</span></p>
+<ol class="conversation">${messages.map((m) => html`<li class="msg ${m.role}">
+<p class="msg-meta small muted"><b>${m.role === 'staff' ? 'OpenVibe support' : 'You'}</b> · ${time(m.created_at)}</p>
+${textBlock(m.body)}</li>`)}</ol>
+<form class="card reply-form" method="post" action="/guest/${row.id}">
+<label for="message">Reply</label>
+<textarea id="message" name="message" rows="6" maxlength="${tickets.LIMITS.body}" required placeholder="Anything else we should know?"></textarea>
+<p><button class="sc-btn sc-primary" type="submit">Send the reply</button></p>
+</form>
+<form class="card" method="post" action="/guest/${row.id}/stop">
+<p class="small muted">${row.guest_contact ? html`You gave <code>${row.guest_contact}</code>. ` : ''}Stop the link and it opens nothing again, here or anywhere${row.guest_contact ? ', and the email is erased' : ''}. Staff keep the conversation.</p>
+<p><button class="sc-btn" type="submit">Stop this link</button></p>
+</form>`,
+        });
+    });
+
+    r.post('/guest/:id', budgeted('help.ticket.message'), async (req, res) => {
+        guestHeaders(res);
+        if (!sameSite(req, res, '/tickets/new')) return undefined;
+        const check = tickets.validateMessage(req.body || {});
+        if (!check.ok) return (await guestTicket(req)) ? res.redirect(303, `/guest/${req.params.id}`) : noGuestTicket(req, res);
+        const after = tickets.isTicketId(req.params.id) ? await guest.reply(s, guestKeyOf(req), req.params.id, check.fields.body) : null;
+        if (!after) return noGuestTicket(req, res);
+        return res.redirect(303, `/guest/${after.id}`);
+    });
+
+    r.post('/guest/:id/stop', async (req, res) => {
+        guestHeaders(res);
+        if (!sameSite(req, res, '/tickets/new')) return undefined;
+        if (!(await guest.stop(s, guestKeyOf(req), req.params.id))) return noGuestTicket(req, res);
+        res.clearCookie(GUEST_COOKIE, guestCookie);
+        return page(req, res, {
+            title: 'Link stopped', crumbs: [{ label: 'Home', href: '/' }, { label: 'Link stopped' }],
+            body: html`<h1>The link is stopped</h1><p class="muted">It opens nothing now, and any email you gave is erased. Staff keep the conversation. <a href="/tickets/new">Open a new ticket</a>.</p>`,
+        });
     });
 
     const canSee = (req, row) => Boolean(row) && (row.requester === requesterOf(req) || staffViewer(req));
@@ -586,7 +729,8 @@ ${out.next ? html`<p><a href="/tickets?before=${out.next}">Older tickets</a></p>
             title: row.subject,
             crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: truncate(row.subject, 50) }],
             body: html`<h1>${row.subject}</h1>
-<p>${ticketBadge(row.state)} <span class="muted small">${row.site ? html`about <a href="/sites/${row.site}">${row.site}</a>` : 'not about one site'} · opened ${time(row.created_at)}${isMine ? '' : html` · by <code>${row.requester}</code>`}</span></p>
+<p>${ticketBadge(row.state)} <span class="muted small">${row.site ? html`about <a href="/sites/${row.site}">${row.site}</a>` : 'not about one site'} · opened ${time(row.created_at)}${isMine ? '' : html` · by ${guest.isGuest(row.requester) ? html`${badge('guest', 'warn')} ` : ''}<code>${row.requester}</code>`}</span></p>
+${!isMine && row.guest_contact ? html`<p class="small muted">Email they gave: <code>${row.guest_contact}</code> (nothing is sent to it by itself)</p>` : ''}
 ${row.safety_reason ? notice(safety.describe(row), row.safety_report === 'sent' ? 'info' : 'warn') : ''}
 ${row.page_url ? html`<p class="small muted">Page they were on: ${link ? html`<a href="${link}" rel="noopener nofollow">${row.page_url}</a>` : row.page_url} <span title="stored as text, never fetched">(text only)</span></p>` : ''}
 <ol class="conversation">${messages.map((m) => html`<li class="msg ${m.role}">
@@ -657,7 +801,7 @@ ${[...tickets.STATES, 'all'].map((st) => html`<option value="${st}"${st === stat
 </form>
 ${table(['Ticket', 'Who', 'Site', 'State', 'Messages', 'Updated'], out.rows.map((t) => [
             html`<a href="/tickets/${t.id}">${truncate(t.subject, 70)}</a>`,
-            html`<code>${t.requester}</code>`,
+            html`${guest.isGuest(t.requester) ? html`${badge('guest', 'warn')} ` : ''}<code>${t.requester}</code>`,
             t.site ? html`<a href="/sites/${t.site}">${t.site}</a>` : '—',
             ticketBadge(t.state),
             String(t.message_count),

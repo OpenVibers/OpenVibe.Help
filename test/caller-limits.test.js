@@ -24,6 +24,8 @@ const READ = 'help.api.read';
         assert.deepStrictEqual(BUDGETS, {
             'help.ticket.create': { minute: 6, hour: 60 },
             'help.ticket.message': { minute: 30, hour: 300 },
+            'help.ticket.guest': { minute: 2, hour: 6 },
+            'help.guest.link': { minute: 20, hour: 120 },
         });
     });
 

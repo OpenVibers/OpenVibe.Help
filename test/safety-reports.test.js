@@ -252,5 +252,25 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
     });
 
     await t.close();
+
+    // Main's tickets without an account (HELP_GUEST_TICKETS) share this form. A report goes as the person, with their
+    // Network token, and a guest has none: their form must not offer a choice whose promise nothing would keep.
+    const both = await boot({ env: { HELP_SAFETY_REPORTS: '1', HELP_GUEST_TICKETS: 'on' } });
+    await check('with tickets without an account on too, the guest form offers no safety choice and sends nothing', async () => {
+        const page = await both.get('/tickets/new');
+        assert.strictEqual(page.status, 200, page.text);
+        assert.ok(page.text.includes('action="/tickets/guest"'), 'the guest form is shown');
+        assert.ok(!page.text.includes('name="safety_reason"'), 'a guest was offered a safety report that would not be sent');
+        assert.ok(page.text.includes('About safety? Sign in and send it from your account'), page.text);
+        const form = (page.text.match(/name="form" value="([^"]+)"/) || [])[1];
+        const sent = await both.get('/tickets/guest', { form: { form, site: FORM.site, subject: FORM.subject, message: FORM.message, page_url: '', contact: '', safety_reason: 'harassment' }, headers: SAME });
+        assert.strictEqual(sent.status, 201, sent.text);
+        const rows = await both.ctx.s.db.many("SELECT safety_reason, safety_report FROM help_tickets WHERE requester LIKE 'guest:%'");
+        assert.deepStrictEqual(rows, [{ safety_reason: null, safety_report: null }]);
+        assert.strictEqual(both.network.state.reports.length, 0, 'nothing reached Network');
+        const signed = await both.get('/tickets/new', { as: both.network.addUser('kim') });
+        assert.ok(signed.text.includes('name="safety_reason"'), 'the signed-in form keeps the choice');
+    });
+    await both.close();
     done();
 })();

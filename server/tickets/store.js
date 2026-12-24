@@ -13,7 +13,8 @@ const { DEFAULT_STATE } = require('./tickets');
 const LIMIT_MAX = 100;
 const clampLimit = (n, def = 20) => Math.min(LIMIT_MAX, Math.max(1, Number.parseInt(n, 10) || def));
 
-const COLS = 'id, requester, site, subject, state, page_url, safety_reason, safety_report, created_at, updated_at';
+// guest_contact is for staff only (an email a guest chose to give); the wire (tickets.toWire) never carries it.
+const COLS = 'id, requester, site, subject, state, page_url, guest_contact, safety_reason, safety_report, created_at, updated_at';
 
 /**
  * A double click or a resent form posts the same thing twice: within this window, the same person sending the same
@@ -124,17 +125,25 @@ const messages = (s, ticketId) => s.db.many('SELECT id, author, role, body, crea
 /** Append a reply and move updated_at. `role` is person or staff, decided by the caller's session. */
 async function addMessage(s, ticketId, { author, role, body }) {
     return s.tx(async () => {
-        await lock(s, `help_messages:${ticketId}`);
-        // The same reply from the same person a moment ago is the one already saved (a double click on Send).
-        const last = await s.db.maybe('SELECT author, body, created_at FROM help_messages WHERE ticket_id = $1 ORDER BY id DESC LIMIT 1', [ticketId]);
-        if (last && last.author === author && last.body === body && last.created_at >= since(s)) return get(s, ticketId);
-        const at = s.iso();
-        await s.db.query(
-            'INSERT INTO help_messages (id, ticket_id, author, role, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
-            [s.newId('msg'), ticketId, author, role, body, at]);
-        await s.db.query('UPDATE help_tickets SET updated_at = $2 WHERE id = $1', [ticketId, at]);
-        return get(s, ticketId);
+        await lockMessages(s, ticketId);
+        return append(s, ticketId, { author, role, body });
     });
+}
+
+/** The lock a reply and a guest's "stop the link" share, so neither can pass the other between its check and write. */
+const lockMessages = (s, ticketId) => lock(s, `help_messages:${ticketId}`);
+
+/** Inside a transaction that holds lockMessages: save the reply (once) and move updated_at. */
+async function append(s, ticketId, { author, role, body }) {
+    // The same reply from the same person a moment ago is the one already saved (a double click on Send).
+    const last = await s.db.maybe('SELECT author, body, created_at FROM help_messages WHERE ticket_id = $1 ORDER BY id DESC LIMIT 1', [ticketId]);
+    if (last && last.author === author && last.body === body && last.created_at >= since(s)) return get(s, ticketId);
+    const at = s.iso();
+    await s.db.query(
+        'INSERT INTO help_messages (id, ticket_id, author, role, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
+        [s.newId('msg'), ticketId, author, role, body, at]);
+    await s.db.query('UPDATE help_tickets SET updated_at = $2 WHERE id = $1', [ticketId, at]);
+    return get(s, ticketId);
 }
 
 /** Staff set the state (open | waiting | solved). Returns the ticket, or null when it is gone. */
@@ -144,4 +153,4 @@ async function setState(s, ticketId, state) {
     return get(s, ticketId);
 }
 
-module.exports = { create, get, listForRequester, listForStaff, staffCounts, replyStats, messages, addMessage, setState };
+module.exports = { create, get, listForRequester, listForStaff, staffCounts, replyStats, messages, addMessage, setState, lock, lockMessages, append, since, REPEAT_WINDOW_MS };

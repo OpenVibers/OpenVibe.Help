@@ -35,6 +35,13 @@ function load(env = process.env) {
             hour: Math.max(1, int(env.HELP_LIMITS_HOUR, 3000)),
         },
 
+        // A ticket without an account (server/tickets/guest.js): off unless HELP_GUEST_TICKETS=on. When on, a signed-out
+        // visitor may open a ticket and gets a private link to it; all guests together may open guestPerHour an hour.
+        guest: {
+            enabled: ['on', 'true', '1'].includes(String(env.HELP_GUEST_TICKETS || '').trim().toLowerCase()),
+            perHour: Math.max(1, int(env.HELP_GUEST_TICKETS_HOUR, 60)),
+        },
+
         // PostgreSQL (ADR-035): DATABASE_URL serves (PgBouncer), DATABASE_DIRECT_URL migrates (owner role). In
         // development without DATABASE_URL an embedded PGlite database in data/pglite is used (HELP_PGLITE_DIR
         // overrides the directory).
