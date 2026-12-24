@@ -157,7 +157,8 @@ both and they cannot drift apart. `llms.txt` lists the sites with their state. `
 | `/sites`, `/sites/:id`, `/a/:site/:slug` | the generated help centre |
 | `/search?q=` | the help articles and the network, in two sections |
 | `/tickets/new`, `/tickets`, `/tickets/:id` | open a ticket, your tickets, one conversation (sign in required) |
-| `/staff` | the support queue (staff only) |
+| `/tickets/guest`, `/t/:key`, `/guest/:id` | a ticket without an account (`HELP_GUEST_TICKETS=on`, off by default): the form, the private link shown once (it swaps its key for a cookie and redirects), the conversation with a reply and "Stop this link" |
+| `/staff` | the support queue (staff only); a ticket without an account is marked `guest` |
 | `/updates` | the network changelog for this service |
 
 All of it is server-rendered through the OpenVibe Frame and works without JavaScript: the search box is a GET, the
@@ -195,7 +196,8 @@ and every route here is a person acting for themself or staff by their role clai
 See [.env.example](.env.example). Required in production: `OV_OAUTH_CLIENT_SECRET` (the `help` OAuth client on the
 Network), `BASE_URL`, `DATABASE_URL` and `DATABASE_DIRECT_URL`. Optional: `HELP_SEARCH_URL` (default
 `https://search.openvibe.network`), `HELP_SEARCH_LIMIT`, `HELP_SEARCH_TIMEOUT_MS`, `HELP_SEARCH_CACHE_MS`, the
-per-caller limits and Valkey. The database is the only required readiness check; the Network signing key, the OAuth
+per-caller limits and Valkey, and `HELP_GUEST_TICKETS` / `HELP_GUEST_TICKETS_HOUR` (tickets without an account, off by
+default; when on, at most that many an hour from every guest together, default 60). The database is the only required readiness check; the Network signing key, the OAuth
 client and Valkey are optional (the service says so, per check, on `/api/ready`).
 
 ## Data sources and their terms
