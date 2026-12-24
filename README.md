@@ -157,7 +157,8 @@ both and they cannot drift apart. `llms.txt` lists the sites with their state. `
 | `/sites`, `/sites/:id`, `/a/:site/:slug` | the generated help centre |
 | `/search?q=` | the help articles and the network, in two sections |
 | `/tickets/new`, `/tickets`, `/tickets/:id` | open a ticket, your tickets, one conversation (sign in required) |
-| `/staff` | the support queue (staff only) |
+| `/tickets/guest`, `/t/:key`, `/guest/:id` | a ticket without an account (`HELP_GUEST_TICKETS=on`, off by default): the form, the private link shown once (it swaps its key for a cookie and redirects), the conversation with a reply and "Stop this link" |
+| `/staff` | the support queue (staff only); a ticket without an account is marked `guest` |
 | `/abuse` | where to report abuse and copyright problems (openvibe-shared/legal's addresses) and the rules, with OpenVibe.Connect's `/rules`; the DMCA registration and the Public Suffix List entry only once set |
 | `/updates` | the network changelog for this service |
 
@@ -196,7 +197,8 @@ and every route here is a person acting for themself or staff by their role clai
 See [.env.example](.env.example). Required in production: `OV_OAUTH_CLIENT_SECRET` (the `help` OAuth client on the
 Network), `BASE_URL`, `DATABASE_URL` and `DATABASE_DIRECT_URL`. Optional: `HELP_SEARCH_URL` (default
 `https://search.openvibe.network`), `HELP_SEARCH_LIMIT`, `HELP_SEARCH_TIMEOUT_MS`, `HELP_SEARCH_CACHE_MS`, the
-per-caller limits, Valkey, and `HELP_DMCA_REGISTRATION` / `HELP_PSL_ENTRY` (shown on `/abuse` only when set, off by default). The database is the only required readiness check; the Network signing key, the OAuth
+per-caller limits, Valkey, and `HELP_GUEST_TICKETS` / `HELP_GUEST_TICKETS_HOUR` (tickets without an account, off by
+default; when on, at most that many an hour from every guest together, default 60), and `HELP_DMCA_REGISTRATION` / `HELP_PSL_ENTRY` (shown on `/abuse` only when set, off by default). The database is the only required readiness check; the Network signing key, the OAuth
 client and Valkey are optional (the service says so, per check, on `/api/ready`).
 
 ## Data sources and their terms
@@ -287,8 +289,8 @@ Reporting a vulnerability: [SECURITY.md](SECURITY.md).
 Part of the [OpenVibe network](https://openvibe.network). Built in the open by [OpenVibers](https://github.com/OpenVibers).
 
 <!-- versions:start -->
-- openvibe-contracts: v0.490.0
-- openvibe-sdk: v0.239.0
-- openvibe-shared: v4.495.0
+- openvibe-contracts: v0.493.0
+- openvibe-sdk: v0.242.0
+- openvibe-shared: v4.500.0
 - openvibe-publishing: v1.12.3
 <!-- versions:end -->

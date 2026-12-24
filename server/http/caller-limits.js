@@ -33,6 +33,9 @@ function caller(req) {
  *   help.ticket.create    a ticket is an email to a person: a handful an hour is plenty, and the first one is
  *                         the one that matters
  *   help.ticket.message   replies are cheap but a conversation can be long, so this is the looser number
+ *   help.ticket.guest     a ticket without an account, counted by address: tighter than a person's, because an
+ *                         address costs nothing to come back as (all guests together also have an hourly number)
+ *   help.guest.link       opening a private link: a person opens theirs a few times, a guesser opens thousands
  *
  * Staff use the same routes (their role, not a different budget, is what they get); a support queue run by a
  * handful of people should never be throttled into silence, which is why the numbers are per caller, not global.
@@ -40,6 +43,8 @@ function caller(req) {
 const BUDGETS = {
     'help.ticket.create': { minute: 6, hour: 60 },
     'help.ticket.message': { minute: 30, hour: 300 },
+    'help.ticket.guest': { minute: 2, hour: 6 },
+    'help.guest.link': { minute: 20, hour: 120 },
 };
 
 function createCallerLimits({ config, now = () => Date.now(), registry = null, log = console, enabled = true, valkey = null }) {

@@ -87,6 +87,7 @@ all via their Network role.
 ## API and Pages
 
 Pages: `/`, `/sites`, `/sites/:id`, `/a/:site/:slug`, `/search`, `/tickets`, `/tickets/:id`, `/staff`, `/abuse`, `/updates`,
+the guest ticket pages `/tickets/guest`, `/t/:key` (only ever redirects, so no page carries the key), `/guest/:id`, `/guest/none`, `/guest/busy` ([server/tickets/guest.js](server/tickets/guest.js)),
 plus discovery (`/llms.txt`, `/sitemap.xml`, `/robots.txt`, `/.well-known/agent.json`) and the Markdown twins.
 
 `/api/v1`: `GET /ping`, `GET /sites`, `GET /sites/:id`, `GET /articles?q=`, `POST /tickets`, `GET /tickets`,
@@ -114,7 +115,9 @@ Machine endpoints `/api/health`, `/api/ready`, `/release.json`, `/metrics` are l
 - **Catalog is rebuilt at boot.** A new site or FAQ is a Contracts change and a pin bump, not an edit here; a stale
   pin means a missing site. Never hand-write an article.
 - **Ticket privacy.** `GET /tickets/:id` returns 404 to anyone but the requester (staff excepted); keep that check on
-  every new read path. `page_url` is stored as text and never fetched.
+  every new read path. A guest ticket (`guest:gst_…`, `HELP_GUEST_TICKETS`) opens only with its link's key: store
+  only its SHA-256, keep the key out of any page address (`/t/:key` redirects), and recheck it under the ticket's lock
+  before every write. `page_url` is stored as text and never fetched.
 - **No build step.** Editing [public/](public/) takes effect on deploy; content hashing adds `?v=`, so never hand-add
   it. `home-short` and `perf-budget` tests fail when first paint or the home's size grows.
 - **Account deletion** is loopback-only, signature-verified and idempotent: a redelivered `/internal/events` event

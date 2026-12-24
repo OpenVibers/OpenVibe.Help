@@ -484,6 +484,119 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         assert.strictEqual((await t.get(`/api/v1/tickets/${id}`, { as: kim })).json().state, 'waiting');
     });
 
+    await check('a double click or a resent form opens one ticket and sends one reply', async () => {
+        const form = { site: 'openvibe.chat', subject: 'Pressed twice', message: 'The button did nothing, so I pressed it again.', page_url: '' };
+        const send = () => t.get('/tickets', { as: lee, form, headers: SAME });
+        const [a, b] = await Promise.all([send(), send()]);
+        assert.strictEqual(a.status, 303, a.text.slice(0, 200));
+        assert.strictEqual(b.status, 303, b.text.slice(0, 200));
+        assert.strictEqual(a.headers.get('location'), b.headers.get('location'), 'two tickets from one double click');
+        assert.strictEqual((await send()).headers.get('location'), a.headers.get('location'), 'a resent form opens a second ticket');
+        const other = await t.get('/tickets', { as: lee, form: { ...form, message: 'Something else this time.' }, headers: SAME });
+        assert.notStrictEqual(other.headers.get('location'), a.headers.get('location'), 'a different message is a new ticket');
+        const mine = (await t.get('/api/v1/tickets', { as: lee })).json().tickets.filter((x) => x.subject === 'Pressed twice');
+        assert.strictEqual(mine.length, 2, `${mine.length} tickets`);
+
+        const where = a.headers.get('location');
+        const reply = () => t.get(where, { as: lee, form: { message: 'Any news?' }, headers: SAME });
+        await Promise.all([reply(), reply()]);
+        await reply();
+        const msgs = (await t.get(`/api/v1${where}`, { as: lee })).json().messages.filter((m) => m.body === 'Any news?');
+        assert.strictEqual(msgs.length, 1, `${msgs.length} copies of one reply`);
+    });
+
+    await check('a chat-removal request sent with its questions unanswered is refused, and kept in the form', async () => {
+        const pre = await t.get('/tickets/new?topic=chat-removal', { as: lee });
+        const message = /<textarea[^>]*>([\s\S]*?)<\/textarea>/.exec(pre.text)[1].replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+        assert.ok(message.includes('Message link or quote:'), 'the form is not prefilled');
+        const subject = 'Remove a message from the public chat archive';
+        // A browser sends a textarea's line breaks as CRLF.
+        const blank = await t.get('/tickets', { as: lee, form: { site: '', subject, message: message.replace(/\n/g, '\r\n'), page_url: '' }, headers: SAME });
+        assert.strictEqual(blank.status, 422, 'an unanswered removal request is opened as a ticket');
+        assert.ok(blank.text.includes('Add the message link or quote'), 'the refusal does not say what is missing');
+        assert.ok(blank.text.includes('Message link or quote:'), 'the form loses the questions');
+        // Still nothing answered: a space typed after a question, or a question that did not apply deleted.
+        for (const [what, touched] of [
+            ['a space typed after a question', message.replace('Message link or quote:\n', 'Message link or quote: \n')],
+            ['the relayed-name question deleted', message.replace(/\n\nFor a relayed name:[^\n]*/, '')],
+            ['a lone dot under a question', message.replace('Message link or quote:\n', 'Message link or quote:\n.\n')],
+            ['a dash after each question', message.replace(/:\n/g, ': -\n')],
+            ['the first line\'s full stop deleted', message.replace('archive.\n', 'archive\n')],
+            ['a question\'s colon deleted', message.replace('Message link or quote:', 'Message link or quote')],
+            ['the questions joined onto one line', message.replace(/\n+/g, ' ')],
+            ['the questions in lower case', message.toLowerCase()],
+            ['only the relayed-name example deleted', message.replace(' (a link to your profile on that platform, a post, or a profile code)', '')],
+            ['only the why example deleted', message.replace(' (it is mine, about me, private information, or illegal)', '')],
+            ['every example in brackets deleted', message.replace(/ \([^)]*\)/g, '')],
+            ['every question but one deleted', 'Message link or quote:'],
+            ['only the dot in OpenVibe.Chat deleted', message.replace('OpenVibe.Chat', 'OpenVibeChat')],
+            ['the dot in OpenVibe.Chat replaced by a space', message.replace('OpenVibe.Chat', 'OpenVibe Chat')],
+            ['only " or quote" deleted from the link question', message.replace('Message link or quote:', 'Message link:')],
+            ['only "link or" deleted from the link question', message.replace('Message link or quote:', 'Message quote:')],
+            ['a word deleted from the first line and from the why question', message.replace('public chat message', 'message').replace('it should come down', 'come down')],
+        ]) {
+            assert.notStrictEqual(touched, message, `${what}: the test did not change the message`);
+            const r = await t.get('/tickets', { as: lee, form: { site: 'openvibe.chat', subject, message: touched, page_url: '' }, headers: SAME });
+            assert.strictEqual(r.status, 422, `${what}: an unanswered removal request is opened as a ticket`);
+            const viaApi = await t.get('/api/v1/tickets', { as: lee, json: { subject, message: touched }, headers: SAME });
+            assert.strictEqual(viaApi.status, 422, `${what}: the API opens an unanswered removal request as a ticket`);
+        }
+        // A question of the form's words under the person's own subject is a ticket, not the form sent back.
+        const question = { site: '', subject: 'A question about the chat archive', message: 'Message link or quote?', page_url: '' };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: question, headers: SAME })).status, 303, 'a short question of the same words is refused by the form');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: { subject: question.subject, message: question.message }, headers: SAME })).status, 201, 'a short question of the same words is refused by the API');
+        // A request of the person's own that happens to reuse the form's words, in the form's order, is a ticket.
+        const ownRequest = { site: '', subject: 'My archived post', message: 'Please remove a message from the archive. It is mine.', page_url: 'https://openvibe.chat/archive/m/42' };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: ownRequest, headers: SAME })).status, 303, 'a request in the form\'s words is refused by the form');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: ownRequest, headers: SAME })).status, 201, 'a request in the form\'s words is refused by the API');
+        // A request of eight of the first line's words, with the message link in page_url, is a request: only the
+        // questions make a message the form.
+        const homeAddress = { site: '', subject: 'My home address is visible', message: 'Please remove a public message from the archive.', page_url: 'https://openvibe.chat/archive/m/43' };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: homeAddress, headers: SAME })).status, 303, 'a request of the first line\'s words is refused by the form');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: homeAddress, headers: SAME })).status, 201, 'a request of the first line\'s words is refused by the API');
+        // The whole first line alone, with every question deleted, is still the form.
+        const leadOnly = { subject: 'My archived post', message: message.split('\n')[0] };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: { ...leadOnly, site: '', page_url: '' }, headers: SAME })).status, 422, 'the form\'s first line alone is opened as a ticket');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: leadOnly, headers: SAME })).status, 422, 'the API opens the form\'s first line alone as a ticket');
+        // Under the form's own subject, with page_url blank, the first line with words deleted and every question
+        // deleted is still the form: it leaves staff no link, quote or reason.
+        const lead = message.split('\n')[0];
+        for (const [what, cut] of [
+            ['everything after "Please" deleted', 'Please'],
+            ['everything after "Please remove" deleted', 'Please remove'],
+            ['the first line with "chat" and "OpenVibe.Chat" deleted', 'Please remove a public message from the archive.'],
+            ['the first line\'s last word deleted', lead.replace(' archive.', '')],
+        ]) {
+            assert.notStrictEqual(cut, lead, `${what}: the test did not change the first line`);
+            assert.strictEqual((await t.get('/tickets', { as: lee, form: { site: '', subject, message: cut, page_url: '' }, headers: SAME })).status, 422, `${what}: the form opens a ticket of the form's subject and first-line words`);
+            assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: { subject, message: cut }, headers: SAME })).status, 422, `${what}: the API opens a ticket of the form's subject and first-line words`);
+        }
+        // The form with the dot in OpenVibe.Chat deleted is still the form, under a subject of the person's own too.
+        const noDot = { subject: 'My archived post', message: message.replace('OpenVibe.Chat', 'OpenVibeChat') };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: { ...noDot, site: '', page_url: '' }, headers: SAME })).status, 422, 'the form without one dot is opened as a ticket');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: noDot, headers: SAME })).status, 422, 'the API opens the form without one dot as a ticket');
+        // The form with only " or quote" deleted is still the form, under a subject of the person's own too.
+        const noQuote = { subject: 'My archived post', message: message.replace('Message link or quote:', 'Message link:') };
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: { ...noQuote, site: '', page_url: '' }, headers: SAME })).status, 422, 'the form without " or quote" is opened as a ticket');
+        assert.strictEqual((await t.get('/api/v1/tickets', { as: lee, json: noQuote, headers: SAME })).status, 422, 'the API opens the form without " or quote" as a ticket');
+        // An answer made of the form's own words, written under the question it answers, is an answer.
+        const ownWords = message.replace('(it is mine, about me, private information, or illegal):\n', '(it is mine, about me, private information, or illegal):\nIt is mine.\n');
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: { site: '', subject, message: ownWords, page_url: '' }, headers: SAME })).status, 303, 'an answer in the form\'s own words is refused');
+        // The API opens tickets by the same rules as the form.
+        const api = await t.get('/api/v1/tickets', { as: lee, json: { subject, message }, headers: SAME });
+        assert.strictEqual(api.status, 422, 'the API opens an unanswered removal request as a ticket');
+        assert.strictEqual(api.json().code, 'ticket.invalid');
+        const answeredApi = await t.get('/api/v1/tickets', { as: lee, json: { subject, message: message.replace('Message link or quote:', 'Message link or quote: https://openvibe.chat/archive/m/7') }, headers: SAME });
+        assert.strictEqual(answeredApi.status, 201, 'the API refuses an answered removal request');
+        const dotTicket = await t.get('/tickets', { as: lee, form: { site: '', subject: 'A dot', message: '.', page_url: '' }, headers: SAME });
+        assert.strictEqual(dotTicket.status, 303, 'a message that is not the removal form is refused by it');
+        const sameLine = message.replace('Message link or quote:', 'Message link or quote: https://openvibe.chat/archive/m/9');
+        assert.strictEqual((await t.get('/tickets', { as: lee, form: { site: '', subject, message: sameLine, page_url: '' }, headers: SAME })).status, 303, 'an answer on the question line is refused');
+        const filled = message.replace('Message link or quote:\n', 'Message link or quote:\nhttps://openvibe.chat/archive/m/123\n');
+        const sent = await t.get('/tickets', { as: lee, form: { site: '', subject, message: filled, page_url: '' }, headers: SAME });
+        assert.strictEqual(sent.status, 303, sent.text.slice(0, 200));
+    });
+
     await check('a body is rendered escaped, with its line breaks kept', async () => {
         const nasty = 'First line\n\n<script>alert(1)</script> & <b>bold</b>';
         const r = await create({ subject: 'Escaping <script>', message: nasty });
@@ -524,9 +637,10 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         for (const name of ['help_tickets', 'help_messages']) assert.ok(tables.includes(name), `${name} is missing (have ${tables.join(', ')})`);
         const rows = await t.ctx.s.db.many('SELECT * FROM help_tickets WHERE subject = $1', [SUBJECT]);
         assert.strictEqual(rows.length, 1);
-        assert.deepStrictEqual(Object.keys(rows[0]).sort(), ['created_at', 'id', 'page_url', 'requester', 'site', 'state', 'subject', 'updated_at']);
+        assert.deepStrictEqual(Object.keys(rows[0]).sort(), ['created_at', 'guest_contact', 'guest_form', 'guest_key', 'guest_stopped_at', 'id', 'page_url', 'requester', 'site', 'state', 'subject', 'updated_at']);
         assert.match(rows[0].id, TKT);
         assert.match(rows[0].requester, /^user:usr_/);
+        assert.deepStrictEqual([rows[0].guest_contact, rows[0].guest_form, rows[0].guest_key], [null, null, null], 'a ticket opened with an account carries nothing of a guest');
         assert.ok(['open', 'waiting', 'solved'].includes(rows[0].state), `unexpected state ${rows[0].state}`);
         const msgs = await t.ctx.s.db.many('SELECT id, role FROM help_messages WHERE ticket_id = $1 ORDER BY id', [rows[0].id]);
         assert.ok(msgs.length >= 4, `only ${msgs.length} messages`);
