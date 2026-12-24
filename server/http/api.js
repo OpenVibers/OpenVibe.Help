@@ -155,7 +155,8 @@ function createApi(ctx) {
             // Text only: this service never fetches a URL a caller sent.
             pageUrl: check.fields.pageUrl, body: check.fields.message, safetyReason: safe.reason,
         });
-        if (safe.reason) {
+        // A repeat (the same ticket sent again a moment later) is the one already saved: its report went once.
+        if (safe.reason && !row.repeat) {
             // As the person: their Bearer token, or the session's (refreshed once on a 401) when they came by cookie.
             const bearer = String(req.headers.authorization || '').startsWith('Bearer ') ? String(req.headers.authorization).slice(7).trim() : null;
             await ctx.safety.send(s, row, {

@@ -42,6 +42,10 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
         const id = TKT.exec(made.headers.get('location'))[1];
         return { id, row: await rowOf(id), page: await t.get(`/tickets/${id}`, { as: kim }) };
     };
+    // The same ticket sent again within two minutes is the one already saved (store.create), so a check that opens a
+    // new ticket of the same words gives it a subject of its own.
+    let fresh = 0;
+    const anew = (form) => ({ ...form, subject: `${form.subject} (${++fresh})` });
 
     await check('on: the form offers the choice in plain words, every reason Network takes', async () => {
         const form = await t.get('/tickets/new', { as: kim });
@@ -90,7 +94,7 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
             [{ status: 200, body: 'not json' }, 'not_sent', 'It was not sent'],
         ]) {
             t.network.setReportAnswer(() => answer);
-            const { row, page } = await openByForm(FORM);
+            const { row, page } = await openByForm(anew(FORM));
             assert.strictEqual(row.safety_report, state, JSON.stringify(answer));
             assert.ok(page.text.includes(words), `${JSON.stringify(answer)}: ${words}`);
             assert.ok(!page.text.includes('Sent to the people who review'), 'not claimed as sent');
@@ -102,7 +106,7 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
         let late = null;
         t.network.setReportAnswer(() => new Promise((resolve) => { late = setTimeout(() => resolve({ status: 201, body: { created: true, report: { kind: 'site', site: 'openvibe.live' } } }), 1500); }));
         const started = Date.now();
-        const { id, row } = await openByForm(FORM);
+        const { id, row } = await openByForm(anew(FORM));
         assert.ok(Date.now() - started < 1400, `answered after the timeout, not the late reply (${Date.now() - started} ms)`);
         assert.strictEqual(row.safety_report, 'unconfirmed');
         await new Promise((r) => setTimeout(r, 1200));
@@ -117,7 +121,7 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
         let first = true;
         t.network.setReportAnswer(() => (first ? ((first = false), { status: 401, body: { code: 'auth.expired' } }) : null));
         const before = t.network.state.reports.length;
-        const { row } = await openByForm(FORM, { cookie: `${t.signIn(kim)}; help_rt=${rt}` });
+        const { row } = await openByForm(anew(FORM), { cookie: `${t.signIn(kim)}; help_rt=${rt}` });
         assert.strictEqual(row.safety_report, 'sent');
         assert.strictEqual(t.network.state.reports.length, before + 1);
         assert.strictEqual(t.network.state.reports[before].by, kim.subject);
@@ -129,7 +133,7 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
         t.network.state.refresh.set(rt, lee);
         t.network.setReportAnswer((_body, u) => (u.subject === kim.subject ? { status: 401, body: { code: 'auth.expired' } } : null));
         const before = t.network.state.reports.length;
-        const { row } = await openByForm(FORM, { cookie: `${t.signIn(kim)}; help_rt=${rt}` });
+        const { row } = await openByForm(anew(FORM), { cookie: `${t.signIn(kim)}; help_rt=${rt}` });
         assert.strictEqual(row.safety_report, 'not_sent');
         assert.strictEqual(t.network.state.reports.length, before, 'no report as lee for kim\'s ticket');
         t.network.setReportAnswer(null);
@@ -149,7 +153,7 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
         const held = new Promise((r) => { release = r; });
         t.network.setReportAnswer((body) => ({ status: 201, held, body: { created: true, report: { kind: 'site', site: body.site, help_ticket: body.help_ticket } } }));
         try {
-            const { id, row, page } = await openByForm(FORM);
+            const { id, row, page } = await openByForm(anew(FORM));
             assert.strictEqual(row.safety_report, 'unconfirmed', 'a filing Network accepted is never shown as not sent');
             assert.ok(page.text.includes('We could not confirm it reached the safety review'), page.text);
             release();
@@ -158,7 +162,7 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
     });
 
     await check('Network kept an earlier open report about the site (200): this ticket is not shown as sent', async () => {
-        const earlier = await openByForm(FORM);
+        const earlier = await openByForm(anew(FORM));
         assert.strictEqual(earlier.row.safety_report, 'sent');
         // Network's fileAboutSite: one open report per person and site; a second filing gets the open one back, 200.
         t.network.setReportAnswer((body) => ({ status: 200, body: { created: false, report: { kind: 'site', site: body.site, help_ticket: earlier.id, reason: 'harassment', status: 'open' } } }));
@@ -168,7 +172,7 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
             assert.ok(!page.text.includes('Sent to the people who review'), page.text);
             // The same ticket answered 200 (its own open report) is sent.
             t.network.setReportAnswer((body) => ({ status: 200, body: { created: false, report: { kind: 'site', site: body.site, help_ticket: body.help_ticket } } }));
-            assert.strictEqual((await openByForm(FORM)).row.safety_report, 'sent');
+            assert.strictEqual((await openByForm(anew(FORM))).row.safety_report, 'sent');
         } finally { t.network.setReportAnswer(null); }
     });
 
@@ -189,7 +193,7 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
             return null;
         });
         try {
-            const r = await t.get('/api/v1/tickets', { as: kim, json: { ...FORM }, headers: SAME });
+            const r = await t.get('/api/v1/tickets', { as: kim, json: anew(FORM), headers: SAME });
             assert.strictEqual(r.status, 404, r.text);
             assert.strictEqual(r.json().code, 'ticket.not_found');
         } finally { t.network.setReportAnswer(null); }
@@ -207,6 +211,35 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
         const plain = await t.get('/api/v1/tickets', { as: kim, json: { ...FORM, safety_reason: '' }, headers: SAME });
         assert.strictEqual(plain.json().safety, null, 'an ordinary ticket has no safety part');
         assert.strictEqual(t.network.state.reports.length, before + 2);
+    });
+
+    await check('a double click or a resent safety ticket opens one ticket and files one report; another reason is another ticket', async () => {
+        const form = anew({ ...FORM, message: 'Pressed twice: they keep messaging me.' });
+        const filed = (id) => t.network.state.reports.filter((r) => r.body.help_ticket === id).length;
+        const send = () => t.get('/tickets', { as: kim, form, headers: SAME });
+        const [a, b] = await Promise.all([send(), send()]);
+        assert.strictEqual(a.status, 303, a.text.slice(0, 200));
+        assert.strictEqual(b.status, 303, b.text.slice(0, 200));
+        assert.strictEqual(a.headers.get('location'), b.headers.get('location'), 'two tickets from one double click');
+        const id = TKT.exec(a.headers.get('location'))[1];
+        assert.strictEqual((await send()).headers.get('location'), a.headers.get('location'), 'a resent form opens a second ticket');
+        const again = await t.get('/api/v1/tickets', { as: kim, json: form, headers: SAME });
+        assert.strictEqual(again.status, 201, again.text);
+        assert.strictEqual(again.json().id, id, 'the API opens a second ticket of the same words');
+        assert.deepStrictEqual(again.json().safety, { reason: 'harassment', report: 'sent' });
+        assert.strictEqual(filed(id), 1, `${filed(id)} reports for one ticket`);
+        assert.strictEqual((await rowOf(id)).safety_report, 'sent');
+
+        // The same words with another reason, or as an ordinary ticket, are not the safety ticket already saved.
+        const scam = await t.get('/api/v1/tickets', { as: kim, json: { ...form, safety_reason: 'scam' }, headers: SAME });
+        assert.notStrictEqual(scam.json().id, id, 'another reason was handed the harassment ticket');
+        assert.deepStrictEqual(scam.json().safety, { reason: 'scam', report: 'sent' });
+        assert.strictEqual(filed(scam.json().id), 1);
+        const before = t.network.state.reports.length;
+        const plain = await t.get('/api/v1/tickets', { as: kim, json: { ...form, safety_reason: '' }, headers: SAME });
+        assert.notStrictEqual(plain.json().id, id, 'an ordinary ticket was handed the safety ticket');
+        assert.strictEqual(plain.json().safety, null);
+        assert.strictEqual(t.network.state.reports.length, before, 'an ordinary ticket filed a report');
     });
 
     await check('tickets opened before this change read as ordinary tickets', async () => {

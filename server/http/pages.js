@@ -475,10 +475,7 @@ ${config.safetyReports.enabled ? html`<div class="field"><label for="safety_reas
     // "Report a problem" in every site's footer (openvibe-shared footer.js) opens /tickets/new?site=<domain>&page=<url>:
     // the form starts with that site and page. A site Help does not know, or a page that is not an http(s) address of
     // at most 500 characters, is left blank; the page is stored as text and never fetched, as when typed.
-    const CHAT_REMOVAL = {
-        subject: 'Remove a message from the public chat archive',
-        message: 'Please remove a public chat message from the OpenVibe.Chat archive.\n\nMessage link or quote:\n\nWhy it should come down (it is mine, about me, private information, or illegal):\n\nFor a relayed name: proof you control that name (a link to your profile on that platform, a post, or a profile code):\n',
-    };
+    const { CHAT_REMOVAL } = tickets;
     const prefillOf = (path) => {
         const pre = ticketPrefillFromPath(path, { sites: catalog.byId });
         return { site: pre.site, pageUrl: pre.page, topic: pre.topic };
@@ -529,7 +526,8 @@ ${ticketPromise(replies)}`,
             pageUrl: check.fields.pageUrl, body: check.fields.message, safetyReason: safe.reason,
         });
         // Saved first, so the report can name the ticket staff answer in; the ticket page then says what happened.
-        if (safe.reason) {
+        // A repeat (a double click or a resent form) is the ticket already saved, and its report already went once.
+        if (safe.reason && !row.repeat) {
             await ctx.safety.send(s, row, {
                 reason: safe.reason, body: check.fields.message,
                 as: (fn) => ctx.sso.asViewer(req, res, fn),
