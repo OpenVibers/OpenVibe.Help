@@ -391,14 +391,18 @@ ${network.ok
      * writes its refusal straight to the response, so it writes to a shim and the page renders its own 429 — a person
      * using the form should not be handed problem+json. The counters, the windows and the metric are the API's: the
      * form is the same action through another door, so it cannot be a way round the limit.
+     *
+     * `away` answers the refusal with a 303 to that page instead (with ?after=<seconds>), for an address that must
+     * never be rendered: a page at /t/<key> would carry the key in location, and the navbar's Sign in sends location.
      */
-    const budgeted = (name) => {
+    const budgeted = (name, { away = null } = {}) => {
         const limit = ctx.limits.budget(name);
         return (req, res, next) => {
             let settled = false;
             const refusal = (body) => {
                 let problem = null;
                 try { problem = JSON.parse(String(body)); } catch { problem = null; }
+                if (away) return res.redirect(303, `${away}?after=${Math.max(1, Number.parseInt(problem && problem.retry_after_seconds, 10) || 60)}`);
                 if (problem && problem.retry_after_seconds) res.set('Retry-After', String(problem.retry_after_seconds));
                 return page(req, res, {
                     title: 'Too many requests',
@@ -586,13 +590,29 @@ ${notice(html`<strong>Keep this link now: it is shown only this once.</strong> I
         }, 201);
     });
 
-    r.get('/t/:key', budgeted('help.guest.link'), async (req, res) => {
+    // /t/<key> only ever redirects. A page rendered there would have the key (or, for a link mistyped by one
+    // character, all but one character of it) in location, and the navbar's Sign in and its silent sign-in send
+    // location to /auth/login?next=…, which the access log keeps. A refusal and a link that opens nothing are pages
+    // at their own keyless addresses.
+    r.get('/guest/busy', (req, res) => {
         guestHeaders(res);
+        const after = Math.min(3600, Math.max(1, Number.parseInt(req.query.after, 10) || 60));
+        res.set('Retry-After', String(after));
+        return page(req, res, {
+            title: 'Too many requests', crumbs: [{ label: 'Home', href: '/' }, { label: 'Too many requests' }],
+            body: html`<h1>Too many links opened just now</h1>${notice('This address opened more ticket links than it may for now. Wait a little, then open your link again: it still works.', 'warn')}`,
+        }, 429);
+    });
+    r.get('/guest/none', (req, res) => { guestHeaders(res); return noGuestTicket(req, res); });
+
+    r.get('/t/:key', (req, res, next) => { guestHeaders(res); next(); }, budgeted('help.guest.link', { away: '/guest/busy' }), async (req, res) => {
         const row = await guest.open(s, req.params.key);
-        if (!row) return noGuestTicket(req, res);
+        if (!row) return res.redirect(303, '/guest/none');
         res.cookie(GUEST_COOKIE, req.params.key, { ...guestCookie, maxAge: 30 * 24 * 60 * 60 * 1000 });
         return res.redirect(303, `/guest/${row.id}`);
     });
+    // A link with more after the key (/t/<key>/…) would reach the 404 page at its own address: it opens nothing too.
+    r.get(/^\/t(\/|$)/, (req, res) => { guestHeaders(res); return res.redirect(303, '/guest/none'); });
 
     /** The ticket this browser's link opens, only when it is the one in the address; else null. */
     const guestTicket = async (req) => {

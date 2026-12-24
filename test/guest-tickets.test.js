@@ -87,8 +87,9 @@ const fields = (form, extra = {}) => ({ form, subject: 'I will not sign in', mes
 
     await check('a wrong link opens nothing', async () => {
         const wrong = `${key.slice(0, -1)}${key.endsWith('A') ? 'B' : 'A'}`;
-        assert.strictEqual((await t.get(`/t/${wrong}`)).status, 404);
-        assert.strictEqual((await t.get(`/t/${key.slice(0, 20)}`)).status, 404);
+        assert.strictEqual((await t.get(`/t/${wrong}`)).headers.get('location'), '/guest/none');
+        assert.strictEqual((await t.get(`/t/${key.slice(0, 20)}`)).headers.get('location'), '/guest/none');
+        assert.strictEqual((await t.get('/guest/none')).status, 404);
         assert.strictEqual((await t.get(`/t/${wrong}`)).headers.get('set-cookie'), null, 'no cookie for a wrong link');
         assert.strictEqual((await t.get(`/guest/${id}`)).status, 404, 'no cookie, no ticket');
         assert.strictEqual((await t.get(`/guest/${id}`, { cookie: `help_guest=${wrong}` })).status, 404);
@@ -132,7 +133,7 @@ const fields = (form, extra = {}) => ({ form, subject: 'I will not sign in', mes
         assert.match(stopped.headers.get('set-cookie'), /help_guest=;/);
         const saved = (await store.messages(t.ctx.s, id)).some((m) => m.body === 'Racing the stop.');
         assert.strictEqual(replied.status, saved ? 303 : 404, 'a refused reply says so, a saved one went in before the stop');
-        assert.strictEqual((await t.get(`/t/${key}`)).status, 404);
+        assert.strictEqual((await t.get(`/t/${key}`)).headers.get('location'), '/guest/none');
         assert.strictEqual((await t.get(`/guest/${id}`, { cookie })).status, 404);
         assert.strictEqual((await t.get(`/guest/${id}`, { cookie, form: { message: 'after the stop' }, headers: SAME })).status, 404);
         assert.strictEqual((await t.get(`/guest/${id}/stop`, { cookie, form: { stop: "1" }, headers: SAME })).status, 200, 'stopping twice is stopping once');
@@ -200,11 +201,43 @@ const fields = (form, extra = {}) => ({ form, subject: 'I will not sign in', mes
         assert.ok(over.headers.get('retry-after'));
         assert.strictEqual(Number(await tl.ctx.s.db.value('SELECT count(*) FROM help_tickets')), 2);
         const guesses = [];
-        for (let i = 0; i < 21; i++) guesses.push((await tl.get(`/t/${guest.newFormId()}${'x'.repeat(21)}`)).status);
-        assert.deepStrictEqual([...new Set(guesses.slice(0, 20))], [404]);
-        assert.strictEqual(guesses[20], 429);
+        for (let i = 0; i < 21; i++) guesses.push((await tl.get(`/t/${guest.newFormId()}${'x'.repeat(21)}`)).headers.get('location'));
+        assert.deepStrictEqual([...new Set(guesses.slice(0, 20))], ['/guest/none']);
+        assert.match(guesses[20], /^\/guest\/busy\?after=\d+$/);
+        const busy = await tl.get(guesses[20]);
+        assert.strictEqual(busy.status, 429);
+        assert.ok(busy.headers.get('retry-after'));
         now += 61_000;
         assert.strictEqual((await post()).status, 201, 'the next minute is open again');
+        await tl.close();
+    });
+
+    await check('no page is ever rendered at a link\'s own address, so Sign in cannot carry its key to /auth/ (and its log)', async () => {
+        // The navbar's Sign in and its silent sign-in send location to /auth/login?next=…: a page at /t/<key> would
+        // hand them the key. A link mistyped by one character is all but one character of the key.
+        let now = Date.parse('2026-12-23T12:00:00Z');
+        const tl = await boot({ env: ON, callerLimits: true, limitsNow: () => now });
+        const sent = await tl.get('/tickets/guest', { form: fields(formIdOf((await tl.get('/tickets/new')).text)), headers: SAME });
+        const real = sent.text.match(LINK)[1];
+        const typo = `${real.slice(0, -1)}${real.endsWith('A') ? 'B' : 'A'}`;
+        const carries = (res) => res.text.includes(real.slice(0, 30)) || String(res.headers.get('location') || '').includes(real.slice(0, 30));
+        for (const path of [`/t/${typo}`, `/t/${real.slice(0, 42)}`, `/t/${real}/more`]) {
+            const res = await tl.get(path);
+            assert.strictEqual(res.status, 303, `${path}: a redirect, not a page`);
+            assert.ok(!carries(res), `${path}: nothing of the key in the answer`);
+            assert.strictEqual(res.headers.get('cache-control'), 'no-store');
+        }
+        const answers = [];
+        for (let i = 0; i < 21; i++) answers.push(await tl.get(`/t/${real}`));
+        const refused = answers[20];
+        assert.strictEqual(refused.status, 303, 'over the budget: a redirect too');
+        assert.ok(!carries(refused) && !refused.headers.get('set-cookie'), 'the refusal carries no key and sets no cookie');
+        assert.strictEqual(refused.headers.get('referrer-policy'), 'no-referrer');
+        const busy = await tl.get(refused.headers.get('location'));
+        assert.strictEqual(busy.status, 429);
+        assert.ok(!carries(busy));
+        now += 61_000;
+        assert.match((await tl.get(`/t/${real}`)).headers.get('location'), /^\/guest\/tkt_/, 'the next minute the link opens its ticket again');
         await tl.close();
     });
 
