@@ -8,11 +8,11 @@
   "port": "5020",
   "domain": "openvibe.help",
   "contracts": "openvibe-contracts v0.495.0",
-  "sdk": "openvibe-sdk v0.244.0",
+  "sdk": "openvibe-sdk v0.246.0",
   "shared": "openvibe-shared v4.515.0",
   "packages": [
     "openvibe-contracts v0.495.0",
-    "openvibe-sdk v0.244.0",
+    "openvibe-sdk v0.246.0",
     "openvibe-shared v4.515.0",
     "openvibe-publishing v1.16.0"
   ],
@@ -55,5 +55,5 @@
     "deploy files"
   ],
   "deployment": "openvibe-ovh: unit openvibe-help.service on 127.0.0.1:5020 (git checkout /opt/openvibe.help, env /etc/openvibe/help.env, database ov_help), deployed with `sudo ovhost deploy help`; public at https://openvibe.help since 2026-10-08.",
-  "updated": "2026-12-24"
+  "updated": "2026-12-25"
 }
