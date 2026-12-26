@@ -7,7 +7,8 @@
  * item, one ref. A ticket (private) carries no ref and no count place.
  *
  * The last check runs openvibe-shared's own ov-views.js (the pinned one) over the rendered pages with Media's count API
- * stubbed: the places fill with the eye and the number, and a ticket page asks for nothing.
+ * stubbed: the places fill with the eye and the number, the question page's open reaches Media's POST (Shared 4.532.0
+ * reads data-ov-view-open; Help has no sender of its own), and a ticket page asks for nothing and sends nothing.
  */
 const assert = require('assert');
 const fs = require('fs');
@@ -109,8 +110,11 @@ const ref = (a) => `help:question:${a.path}`;
             const { document } = parseHTML(html);
             const asked = [];
             const sent = [];
+            const on = new Map();   // the window's listeners: leaving the page fires its pagehide, which flushes the queue at once
             const sandbox = {
-                document, addEventListener() {}, removeEventListener() {}, innerWidth: 390, innerHeight: 844, location: new URL('https://openvibe.help/'), navigator: {}, console,
+                document,
+                addEventListener(type, fn) { if (!on.has(type)) on.set(type, new Set()); on.get(type).add(fn); },
+                removeEventListener(type, fn) { if (on.has(type)) on.get(type).delete(fn); }, innerWidth: 390, innerHeight: 844, location: new URL('https://openvibe.help/'), navigator: {}, console,
                 setTimeout, clearTimeout, URL, URLSearchParams, Map, WeakMap, Set, JSON, Math, Date, Number, String, Array, Object, Promise,
                 sessionStorage: { getItem: () => null, setItem: () => {} },
                 crypto: { getRandomValues: (b) => b.fill(7) },
@@ -132,7 +136,9 @@ const ref = (a) => `help:question:${a.path}`;
             sandbox.globalThis = sandbox;
             vm.runInNewContext(VIEWS_JS, sandbox, { filename: 'ov-views.js' });
             await new Promise((r) => setTimeout(r, 150));
-            return { document, asked, sent };
+            for (const fn of [...(on.get('pagehide') || [])]) fn({ type: 'pagehide', persisted: false });
+            const opens = sent.flatMap((b) => b.events).filter((e) => e.how === 'open').map((e) => ({ ref: `${e.ref.service}:${e.ref.kind}:${e.ref.id}`, site: e.ref.site, seconds: e.seconds }));
+            return { document, asked, sent, opens };
         };
         const a = catalog.articles[0];
         const page = await run((await t.get(a.path)).text);
@@ -142,6 +148,11 @@ const ref = (a) => `help:question:${a.path}`;
         assert.strictEqual(place.getAttribute('aria-label'), '87 views');
         assert.ok(page.asked.includes(ref(a)), 'the page asked for its own item');
         for (const li of page.document.querySelectorAll('.q-list li')) assert.strictEqual(li.querySelector('.ov-view-num').textContent, '87');
+        // The page open itself: Shared sends help:question:<path> as an open at 0 s, and once more as the page is left.
+        assert.ok(page.opens.length >= 1, `the question page sent no open to Media (${JSON.stringify(page.sent)})`);
+        assert.ok(page.opens.every((o) => o.ref === ref(a) && o.site === 'help'), `only its own item opens: ${JSON.stringify(page.opens)}`);
+        assert.strictEqual(page.opens[0].seconds, 0, 'the open is sent at once (0 s)');
+        assert.ok(page.opens.length <= 2, `one open and its close, no more: ${JSON.stringify(page.opens)}`);
         const home = await run((await t.get('/')).text);
         for (const s of home.document.querySelectorAll('.q-faq summary')) assert.strictEqual(s.querySelector('.ov-view-num')?.textContent, '87');
         // Media down: the places stay empty, never a 0.
@@ -150,6 +161,7 @@ const ref = (a) => `help:question:${a.path}`;
         for (const el of down.document.querySelectorAll('[data-ov-view-count]')) assert.strictEqual(el.textContent, '', 'an unknown number is no number');
         const ticket = await run((await t.get('/tickets', { as: kim })).text);
         assert.deepStrictEqual(ticket.asked, [], 'a ticket page asks for no number');
+        assert.deepStrictEqual(ticket.sent, [], 'a ticket page sends no view to Media, not even as it is left');
         assert.ok(!ticket.document.querySelector('.ov-view-count'), 'and shows none');
     });
 

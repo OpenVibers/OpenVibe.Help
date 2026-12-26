@@ -137,6 +137,14 @@ const BOOST = /<script src="\/shared\/boost\.js\?v=[0-9a-f]{12}" data-main="#mai
         assert.ok(article, 'the catalog has questions');
         assert.strictEqual(mainRef((await t.get(article.path)).text), `help:question:${article.path}`);
         assert.strictEqual(mainRef((await t.get('/search?q=live')).text), 'help:page:search');
+        // A bare /search has no card markers, only main's open: the navbar Help serves under /shared (the installed
+        // openvibe-shared pin, 4.532.0 or later) must load ov-views for [data-ov-view-open] by itself.
+        const bare = await t.get('/search');
+        assert.strictEqual(mainRef(bare.text), 'help:page:search');
+        assert.ok(!/data-ov-view(?:-count)?=/.test(bare.text), 'a bare search has no card markers to load ov-views');
+        const navbar = await t.get('/shared/navbar.js');
+        assert.strictEqual(navbar.status, 200);
+        assert.ok(/file:\s*["']ov-views\.js["'],\s*sel:\s*["'][^"']*\[data-ov-view-open\]/.test(navbar.text), 'the served navbar loads ov-views for a page open alone');
         // Signed-in private pages (tickets) and a missing question are not counted as public views.
         const privatePage = await t.get('/tickets', { as: user });
         assert.strictEqual(mainRef(privatePage.text), null, 'tickets carry no view ref');
