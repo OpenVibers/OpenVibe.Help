@@ -26,7 +26,6 @@ const NETWORK_URL = 'https://openvibe.network';
 const SITE_NAME = 'OpenVibe.Help';
 const TAGLINE = 'Answers, support and a way to reach people.';
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
-const VIEW_CLIENT = fs.readFileSync(path.join(__dirname, 'views-client.js'), 'utf8');
 // The product's own places: the main ones carry an icon (phones get them as the bottom tab bar), the rest fold into
 // the navbar's More (Shared 4.22). Search is the navbar's magnifier and What shipped is the footer's.
 const NAV = [
@@ -102,11 +101,12 @@ function renderPage(o) {
         ? html`<nav class="crumbs" aria-label="Breadcrumbs">${o.crumbs.map((c, i) => html`${i ? ' / ' : ''}${c.href ? html`<a href="${c.href}">${c.label}</a>` : c.label}`)}</nav>`
         : '';
     const scripts = (o.scripts || []).map((rel) => html`<script src="${asset(rel)}" defer></script>`);
-    // Public pages count in OpenVibe.Media's view store through openvibe-shared/ov-views: page opens and visible cards.
-    const view = o.view && typeof o.view === 'object'
-        ? { service: 'help', kind: String(o.view.kind || ''), id: String(o.view.id || ''), site: 'help' }
-        : null;
-    const viewJson = view ? JSON.stringify(view).replace(/</g, '\\u003c') : '';
+    // Public pages count in OpenVibe.Media's view store through openvibe-shared/ov-views (4.532.0): the page only says
+    // what it shows with data-ov-view-open="help:kind:id" on <main>, and Shared opens it once, also after a Boost move,
+    // and stops it when the page is left. A page without o.view (tickets, staff, a 404) says nothing and is not counted.
+    const viewRef = o.view && typeof o.view === 'object' && o.view.kind && o.view.id
+        ? `help:${String(o.view.kind)}:${String(o.view.id)}`
+        : '';
     return shell.page({
         name: SITE_NAME,
         lang: 'en',
@@ -137,13 +137,12 @@ ${render(scripts)}
         body: `<a class="skip" href="#main">Skip to content</a>
 <div id="navbar-mount"></div>
 <noscript><div class="account-bar" role="navigation" aria-label="Account">${render(account)}</div></noscript>
-<main id="main" class="page"${view ? ` data-view-ref="${esc(viewJson)}"` : ''} data-ov-nav-return="${navReturnAttr}">
+<main id="main" class="page"${viewRef ? ` data-ov-view-open="${esc(viewRef)}"` : ''} data-ov-nav-return="${navReturnAttr}">
 ${render(crumbs)}
 ${render(o.body)}
 ${o.path === '/' ? foldBlock({ id: 'shipped', head: `<h2 id="h-shipped">Recently shipped on ${SITE_NAME}</h2>`, html: frame.shipped({ service: 'help', title: `Recently shipped on ${SITE_NAME}` }) }) : ''}
 </main>
 <script>
-${VIEW_CLIENT}
 (() => {
   const read = () => document.getElementById('main')?.dataset.ovNavReturn;
   let applied = read();

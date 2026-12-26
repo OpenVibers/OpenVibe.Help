@@ -115,6 +115,19 @@ mark { background: var(--warning, #f59e0b); color: #10151f; border-radius: 3px; 
 .q-faq details p { margin: 4px 0 0; color: var(--text-secondary, #96a7c2); overflow-wrap: anywhere; }
 .site-card-count { margin-top: auto; font-size: .8rem; color: var(--text-secondary, #96a7c2); }
 
+/* Views: Shared's ov-views fills [data-ov-view-count] in its line's size and colour; the dot comes only with a number. */
+.q-views.ov-view-count { margin-left: .35em; }
+.q-views.ov-view-count::before { content: "\00b7"; }
+.q-meta { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 .35em; font-size: .78rem; font-weight: 400; color: var(--text-muted, #7386a3); }
+.q-meta .q-views.ov-view-count { margin-left: 0; }
+.q-list li:has(.q-views) { display: block; }
+.q-list .q-views { font-size: .82rem; color: var(--text-muted, #7386a3); vertical-align: baseline; }
+.q-list .q-views.ov-view-count { margin-left: .6em; }
+.q-list .q-views::before { content: none; }
+/* Phones: the answer's meta line keeps one line with its number (the domain is the button under the answer). */
+@media (max-width: 599px) { .wide-only { display: none; } }
+.q-list .q-views[role=button] { position: relative; }
+
 /* Phones (2026-10-29): a taste and a door. The figures are one row, six popular questions show, and the forty sites
    are a two-column list of names (each opens its page; what each one is reads on wide screens and /sites). */
 @media (max-width: 599px) {
@@ -134,9 +147,9 @@ mark { background: var(--warning, #f59e0b); color: #10151f; border-radius: 3px; 
 
 /* Touch targets on phones (fleet audit 2026-10-29): the touch-only hit area for this group. Nothing moves with a mouse. */
 @media (pointer: coarse) {
-  /* The lone link under a section: a vertical-only hit area, the width stays as it is. */
-  p.small a:only-child { position: relative; }
-  p.small a:only-child::after { content: ''; position: absolute; left: 0; right: 0; top: -14px; bottom: -14px; }
+  /* The lone link under a section (a view count beside it is no link): a vertical-only hit area, the width stays. */
+  p.small a:only-of-type { position: relative; }
+  p.small a:only-of-type::after { content: ''; position: absolute; left: 0; right: 0; top: -14px; bottom: -14px; }
   .crumbs a { display: inline-flex; align-items: center; min-height: 44px; }
 }
 

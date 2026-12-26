@@ -117,35 +117,33 @@ const BOOST = /<script src="\/shared\/boost\.js\?v=[0-9a-f]{12}" data-main="#mai
         assert.ok(!r.text.includes('/home/') && !r.text.includes('/mnt/'), 'no local filesystem path on the page');
     });
 
-    await check('public help pages carry one main view ref, the disposable tracker and visible card refs', async () => {
+    await check('public help pages say what they show on main (Shared opens it), with no tracker of their own', async () => {
         const mainRef = (text) => {
-            const m = /<main id="main"[^>]*data-view-ref="([^"]*)"/.exec(text);
-            if (!m) return null;
-            return JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&'));
+            const tag = (/<main id="main"[^>]*>/.exec(text) || [''])[0];
+            const m = / data-ov-view-open="([^"]*)"/.exec(tag);
+            return m ? m[1] : null;
         };
         const home = await t.get('/');
-        assert.ok(home.text.includes("addEventListener('ov:boost:load'"), 'the disposable tracker is inline on the page');
-        assert.ok(!/<script src="\/js\/views\.js/.test(home.text), 'no extra tracker request is added to the page');
-        assert.ok(!/<script src="\/shared\/ov-views\.js/.test(home.text), 'navbar loads ov-views only where card refs need it');
-        assert.deepStrictEqual(mainRef(home.text), { service: 'help', kind: 'page', id: 'home', site: 'help' });
-        assert.ok(!home.text.includes('OpenVibeViews.open('), 'page opens use the disposable tracker, not the shared pagehide timer');
+        assert.ok(!home.text.includes('data-view-ref'), 'the old ref is gone');
+        assert.ok(!home.text.includes("addEventListener('ov:boost:load',swap)"), 'no page-open tracker of its own');
+        assert.ok(!home.text.includes('openvibe.media/api/v1/views'), 'the page posts no view itself');
+        assert.ok(!home.text.includes('OpenVibeViews.open('), 'no script of its own calls OpenVibeViews.open');
+        assert.ok(!/<script src="\/shared\/ov-views\.js/.test(home.text), 'navbar loads ov-views only where markers need it');
+        assert.strictEqual(mainRef(home.text), 'help:page:home');
         assert.ok(home.text.includes('data-ov-view="help:site:openvibe.live"'));
-        const sites = await t.get('/sites');
-        assert.deepStrictEqual(mainRef(sites.text), { service: 'help', kind: 'page', id: 'sites', site: 'help' });
-        const site = await t.get('/sites/openvibe.live');
-        assert.deepStrictEqual(mainRef(site.text), { service: 'help', kind: 'site', id: 'openvibe.live', site: 'help' });
+        assert.strictEqual(mainRef((await t.get('/sites')).text), 'help:page:sites');
+        assert.strictEqual(mainRef((await t.get('/sites/openvibe.live')).text), 'help:site:openvibe.live');
         const article = t.ctx.catalog.articles[0];
         assert.ok(article, 'the catalog has questions');
-        const question = await t.get(article.path);
-        assert.deepStrictEqual(mainRef(question.text), { service: 'help', kind: 'question', id: article.path, site: 'help' });
-        const questionSite = await t.get(`/sites/${article.site}`);
-        assert.ok(questionSite.text.includes(`data-ov-view="help:question:${article.path}"`));
-        const search = await t.get('/search?q=live');
-        assert.deepStrictEqual(mainRef(search.text), { service: 'help', kind: 'page', id: 'search', site: 'help' });
-        // Signed-in private pages (tickets) are not counted as public views.
+        assert.strictEqual(mainRef((await t.get(article.path)).text), `help:question:${article.path}`);
+        assert.strictEqual(mainRef((await t.get('/search?q=live')).text), 'help:page:search');
+        // Signed-in private pages (tickets) and a missing question are not counted as public views.
         const privatePage = await t.get('/tickets', { as: user });
         assert.strictEqual(mainRef(privatePage.text), null, 'tickets carry no view ref');
         assert.ok(!privatePage.text.includes('data-ov-view'), 'tickets stay out of the view store');
+        const missing = await t.get('/a/openvibe.live/no-such-question-here');
+        assert.strictEqual(missing.status, 404);
+        assert.ok(!missing.text.includes('data-ov-view'), 'a 404 is no view');
     });
 
     await t.close();
