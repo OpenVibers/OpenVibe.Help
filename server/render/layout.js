@@ -107,6 +107,21 @@ function renderPage(o) {
     const viewRef = o.view && typeof o.view === 'object' && o.view.kind && o.view.id
         ? `help:${String(o.view.kind)}:${String(o.view.id)}`
         : '';
+    // A crawler that runs scripts (Googlebot) is one the navbar hands every sibling script as an empty one (Shared
+    // navbar.js siblingV, window.__ovCrawler), ov-views.js too, so its page open never reached Media, though Media
+    // counts bot opens in the public number and Help's own sender used to report them. On a page that opens an item,
+    // Help loads the pinned ov-views.js itself for that visitor only, once, and never beside a real copy.
+    const crawlerViews = viewRef ? `
+  const views = () => {
+    if (window.__ovCrawler !== true || window.OpenVibeViews || document.getElementById('help-views-loader') || !document.querySelector('main [data-ov-view-open], main[data-ov-view-open]')) return;
+    const nav = document.getElementById('ov-views-loader');
+    if (nav && !/^data:/.test(nav.getAttribute('src') || '')) return;
+    const s = document.createElement('script');
+    s.id = 'help-views-loader'; s.async = true; s.src = ${JSON.stringify(ovServe.url('ov-views.js')).replace(/</g, '\\u003c')};
+    document.head.appendChild(s);
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', views); else views();
+  document.addEventListener('ov:boost:load', views);` : '';
     return shell.page({
         name: SITE_NAME,
         lang: 'en',
@@ -153,7 +168,7 @@ ${o.path === '/' ? foldBlock({ id: 'shipped', head: `<h2 id="h-shipped">Recently
     applied = next;
   };
   document.addEventListener('ov:boost:load', sync);
-  window.addEventListener('pageshow', sync);
+  window.addEventListener('pageshow', sync);${crawlerViews}
 })();
 </script>`,
     });
