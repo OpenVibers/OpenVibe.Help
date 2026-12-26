@@ -16,6 +16,7 @@ const showcase = require('openvibe-shared/showcase');
 const kit = require('openvibe-shared/kit');
 const icons = require('openvibe-shared/ov-icons');
 const seo = require('openvibe-shared/seo');
+const legal = require('openvibe-shared/legal');
 const cache = require('openvibe-shared/cache-policy');
 const { asyncRouter } = require('./router');
 const { createDiscoveryRoutes, homeJsonLd } = require('./discovery');
@@ -807,6 +808,33 @@ ${out.next ? html`<p><a href="/staff?state=${encodeURIComponent(state)}${site ? 
 <p>${tickets.REPLY_WHERE} An app reads them with <code>GET /api/v1/tickets/{id}</code>, which returns the ticket and its messages.</p>
 <p>See the <a href="/openapi.json">OpenAPI document</a> for the mounted endpoints and error responses, and <a href="/.well-known/agent.json">agent discovery</a> for the site links.</p>`,
     }));
+
+    // ── Report abuse (plan 111) ──────────────────────────────
+    // The addresses are openvibe-shared/legal's, the same ones every site's /contact and /dmca give. The moderation
+    // rules are OpenVibe.Connect's own /rules page, at the origin its Contracts manifest names. The DMCA registration
+    // and the Public Suffix List line show only when config.abuse has them (set by the owner once filed; off by
+    // default). There is no coverage line: nothing checks each domain live yet, so the page does not claim any.
+    r.get('/abuse', (req, res) => {
+        const { dmcaRegistration, pslEntry } = config.abuse || {};
+        const connect = catalog.sites.find((x) => x.service === 'connect');
+        const mail = (a) => html`<a href="mailto:${a}">${a}</a>`;
+        page(req, res, {
+            index: true, cache: PUBLIC_CACHE, title: 'Report abuse on OpenVibe',
+            description: 'Where to report abuse or a copyright problem on any OpenVibe site, and the rules reports are judged by.',
+            crumbs: [{ label: 'Home', href: '/' }, { label: 'Report abuse' }],
+            body: html`<h1>Report abuse</h1>
+<p class="sc-lede">How to tell us about abuse or a copyright problem on any OpenVibe site, and the rules we judge it by.</p>
+<section class="sc-sec" aria-labelledby="h-report"><h2 id="h-report">Report something</h2>
+<p>Use the report button on the thing itself where there is one. Or write to ${mail(legal.CONTACT_EMAIL)}: say what is wrong and give its exact address (URL).</p>
+<p>Anything that sexually abuses a child is removed at once and reported to the authorities.</p></section>
+<section class="sc-sec" aria-labelledby="h-copyright"><h2 id="h-copyright">Copyright</h2>
+<p>Send copyright notices to ${mail(legal.CONTACT)}. What a notice needs is on the <a href="/dmca">DMCA page</a>.</p>
+${dmcaRegistration ? html`<p>Our DMCA agent is registered with the U.S. Copyright Office as <strong>${dmcaRegistration}</strong>. <a href="https://dmca.copyright.gov/osp/" rel="noopener">Look it up in the agent directory</a>.</p>` : ''}</section>
+<section class="sc-sec" aria-labelledby="h-rules"><h2 id="h-rules">The rules</h2>
+<p>What is not allowed and what happens after a report: the <a href="/terms">Terms of Service</a>${connect ? html`, and for shared apps the <a href="${connect.url}/rules" rel="noopener">OpenVibe.Connect rules</a>` : ''}.</p>
+${pslEntry ? html`<p><code>${pslEntry}</code> is on the <a href="https://publicsuffix.org/" rel="noopener">Public Suffix List</a>, so browsers treat each address under it as its own site: one cannot set cookies for the others.</p>` : ''}</section>`,
+        });
+    });
 
     // ── The update log ───────────────────────────────────────
     r.get('/updates', (req, res) => page(req, res, {

@@ -86,7 +86,7 @@ all via their Network role.
 
 ## API and Pages
 
-Pages: `/`, `/sites`, `/sites/:id`, `/a/:site/:slug`, `/search`, `/tickets`, `/tickets/:id`, `/staff`, `/updates`,
+Pages: `/`, `/sites`, `/sites/:id`, `/a/:site/:slug`, `/search`, `/tickets`, `/tickets/:id`, `/staff`, `/abuse`, `/updates`,
 the guest ticket pages `/tickets/guest`, `/t/:key` (only ever redirects, so no page carries the key), `/guest/:id`, `/guest/none`, `/guest/busy` ([server/tickets/guest.js](server/tickets/guest.js)),
 plus discovery (`/llms.txt`, `/sitemap.xml`, `/robots.txt`, `/.well-known/agent.json`) and the Markdown twins.
 

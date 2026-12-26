@@ -1,11 +1,11 @@
 'use strict';
 // The Markdown twins of OpenVibe.Help's public pages (openvibe-shared/agent-layer): the home, every site, one
-// site's answers, one answer, search, the API guide and the update log.
+// site's answers, one answer, search, the API guide, the abuse page and the update log.
 //
 // A twin is the page's own render: the page router answers the request in-process, signed out, so a twin cannot
 // drift from the page a browser gets and never carries a signed-in person's view. A person's ticket, the staff
 // queue and a missing site or answer answer nothing and have no twin.
-const TWIN_PATH_RE = /^\/(?:sites(?:\/[^/]+)?|a\/[^/]+\/[^/]+|search|docs|updates)?$/;
+const TWIN_PATH_RE = /^\/(?:sites(?:\/[^/]+)?|a\/[^/]+\/[^/]+|search|docs|abuse|updates)?$/;
 
 /** A request as an anonymous browser makes it: no session, no cookies. */
 function anonymousRequest(path, query, host) {
