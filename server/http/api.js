@@ -6,7 +6,8 @@
  *   GET  /sites                    public   every OpenVibe site the catalog knows, with its state
  *   GET  /sites/:id                public   one site: its pillars, its FAQ (as articles), where it lives
  *   GET  /articles?q=              public   the generated articles; ?q= ranks them
- *   POST /tickets                  person   open a ticket (its first message is the description)
+ *   POST /tickets                  person   open a ticket (its first message is the description); safety_reason
+ *                                           also sends it to Network's report queue (plan 110, when switched on)
  *   GET  /tickets                  person   your tickets, newest first
  *   GET  /tickets/:id              person   one ticket with its conversation (staff may read any)
  *   POST /tickets/:id/messages     person   reply (staff reply on any ticket, as staff)
@@ -26,6 +27,7 @@ const { asyncRouter } = require('./router');
 const { sameOrigin } = require('./principal');
 const tickets = require('../tickets/tickets');
 const store = require('../tickets/store');
+const safety = require('../tickets/safety');
 const { isStaff } = require('../tickets/staff');
 const { searchArticles } = require('../search');
 
@@ -145,12 +147,29 @@ function createApi(ctx) {
         const b = req.body || {};
         const check = tickets.validateNew({ site: b.site, subject: b.subject, message: b.message, pageUrl: b.page_url }, { sites });
         if (!check.ok) return problem(req, res, 422, check.code, check.detail);
-        const row = await store.create(s, {
+        const safe = safety.validate({ reason: b.safety_reason, site: check.fields.site }, config.safetyReports);
+        if (!safe.ok) return problem(req, res, 422, safe.code, safe.detail);
+        let row = await store.create(s, {
             requester: req.principal.requester,
             site: check.fields.site, subject: check.fields.subject,
             // Text only: this service never fetches a URL a caller sent.
-            pageUrl: check.fields.pageUrl, body: check.fields.message,
+            pageUrl: check.fields.pageUrl, body: check.fields.message, safetyReason: safe.reason,
         });
+        // A repeat (the same ticket sent again a moment later) is the one already saved: its report went once.
+        if (safe.reason && !row.repeat) {
+            // As the person: their Bearer token, or the session's (refreshed once on a 401) when they came by cookie.
+            const bearer = String(req.headers.authorization || '').startsWith('Bearer ') ? String(req.headers.authorization).slice(7).trim() : null;
+            await ctx.safety.send(s, row, {
+                reason: safe.reason, body: check.fields.message,
+                as: (fn) => (req.principal.viaSession ? ctx.sso.asViewer(req, res, fn) : fn(bearer)),
+                who: () => (req.principal.viaSession
+                    ? (req.viewer && req.viewer.kind === 'user' && req.viewer.subject ? `user:${req.viewer.subject}` : null)
+                    : req.principal.requester),
+            });
+            row = await store.get(s, row.id);
+            // Erased while it was being sent (the person's account was deleted): gone, not an internal error.
+            if (!row) return problem(req, res, 404, 'ticket.not_found', 'This ticket no longer exists.');
+        }
         res.set('Location', `/api/v1/tickets/${row.id}`);
         return res.status(201).json(tickets.toWire(row));
     });

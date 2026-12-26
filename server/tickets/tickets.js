@@ -164,6 +164,8 @@ function toWire(row, { messages = null } = {}) {
         subject: row.subject,
         state: row.state,
         page_url: row.page_url || null,
+        // A safety ticket (plan 110): the reason picked and what happened to its report; null for every other one.
+        safety: row.safety_reason ? { reason: row.safety_reason, report: row.safety_report || 'pending' } : null,
         created_at: row.created_at,
         updated_at: row.updated_at,
     };

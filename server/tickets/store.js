@@ -14,7 +14,7 @@ const LIMIT_MAX = 100;
 const clampLimit = (n, def = 20) => Math.min(LIMIT_MAX, Math.max(1, Number.parseInt(n, 10) || def));
 
 // guest_contact is for staff only (an email a guest chose to give); the wire (tickets.toWire) never carries it.
-const COLS = 'id, requester, site, subject, state, page_url, guest_contact, created_at, updated_at';
+const COLS = 'id, requester, site, subject, state, page_url, guest_contact, safety_reason, safety_report, created_at, updated_at';
 
 /**
  * A double click or a resent form posts the same thing twice: within this window, the same person sending the same
@@ -25,23 +25,31 @@ const since = (s) => new Date(s.now() - REPEAT_WINDOW_MS).toISOString();
 // The check and the insert hold one lock per person (or ticket), so two requests at the same moment are queued.
 const lock = (s, key) => s.db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [key]);
 
-/** Create a ticket and its first message in one transaction: a ticket is never empty, and never sent twice. */
-async function create(s, { requester, site, subject, pageUrl, body, role = 'person' }) {
+/**
+ * Create a ticket and its first message in one transaction: a ticket is never empty, and never sent twice. A safety
+ * ticket (plan 110) is saved with its reason and safety_report 'pending' before its report is sent
+ * (server/tickets/safety.js). A repeat is the same ticket only with the same safety reason, and comes back marked
+ * `repeat: true` so the caller does not send its safety report a second time.
+ */
+async function create(s, { requester, site, subject, pageUrl, body, role = 'person', safetyReason = null }) {
     return s.tx(async () => {
         await lock(s, `help_tickets:${requester}`);
         const repeat = await s.db.maybe(
             `SELECT t.id FROM help_tickets t JOIN help_messages m ON m.ticket_id = t.id AND m.created_at = t.created_at
              WHERE t.requester = $1 AND t.site = $2 AND t.subject = $3 AND t.page_url IS NOT DISTINCT FROM $4
-               AND t.created_at >= $5 AND m.author = $1 AND m.body = $6
+               AND t.created_at >= $5 AND m.author = $1 AND m.body = $6 AND t.safety_reason IS NOT DISTINCT FROM $7
              ORDER BY t.id DESC LIMIT 1`,
-            [requester, site || '', subject, pageUrl || null, since(s), body]);
-        if (repeat) return get(s, repeat.id);
+            [requester, site || '', subject, pageUrl || null, since(s), body, safetyReason || null]);
+        if (repeat) {
+            const row = await get(s, repeat.id);
+            return row && { ...row, repeat: true };
+        }
         const at = s.iso();
         const id = s.newId('tkt');
         await s.db.query(
-            `INSERT INTO help_tickets (id, requester, site, subject, state, page_url, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`,
-            [id, requester, site || '', subject, DEFAULT_STATE, pageUrl || null, at]);
+            `INSERT INTO help_tickets (id, requester, site, subject, state, page_url, safety_reason, safety_report, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)`,
+            [id, requester, site || '', subject, DEFAULT_STATE, pageUrl || null, safetyReason || null, safetyReason ? 'pending' : null, at]);
         await s.db.query(
             'INSERT INTO help_messages (id, ticket_id, author, role, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
             [s.newId('msg'), id, requester, role, body, at]);

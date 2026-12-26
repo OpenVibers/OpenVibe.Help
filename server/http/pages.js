@@ -29,6 +29,7 @@ const { send } = require('../render/layout');
 const { searchArticles, markTerms } = require('../search');
 const tickets = require('../tickets/tickets');
 const store = require('../tickets/store');
+const safety = require('../tickets/safety');
 const { compactTicketPath, ticketPrefillFromPath, ticketQuery } = require('../tickets/return-path');
 const { isStaff } = require('../tickets/staff');
 const guest = require('../tickets/guest');
@@ -471,6 +472,10 @@ ${formId ? html`<h2>Send it without an account</h2>
 ${problem ? notice(problem, 'warn') : ''}
 <div class="field"><span class="field-label" id="site-label">Which site is this about?</span>${sitePicker(values.site || '')}
 <p class="small muted">Optional. Pick the OpenVibe site you were using, if it was one.</p></div>
+${config.safetyReports.enabled && formId ? html`<p class="small muted">About safety? Sign in and send it from your account: a ticket without one cannot also go to the people who review safety reports.</p>` : ''}
+${config.safetyReports.enabled && !formId ? html`<div class="field"><label for="safety_reason">Is it about safety?</label><select id="safety_reason" name="safety_reason">
+<option value="">No</option>${safety.REASONS.map(([k, label]) => html`<option value="${k}"${values.safetyReason === k ? raw(' selected') : ''}>${label}</option>`)}</select>
+<p class="small muted">If someone or something on a site is unsafe, pick what kind and pick the site above. We also send the site, the page and the first ${safety.DETAIL_MAX} characters you write to the people who review safety reports.</p></div>` : ''}
 <div class="field"><label for="subject">Subject</label><input id="subject" name="subject" type="text" maxlength="${tickets.LIMITS.subject}" required value="${values.subject || ''}"></div>
 <div class="field"><label for="message">What happened?</label><textarea id="message" name="message" rows="8" maxlength="${tickets.LIMITS.body}" required placeholder="What you did, what you expected, what happened instead.">${values.message || ''}</textarea>
 <p class="small muted">Plain text, up to ${tickets.LIMITS.body} characters.</p></div>
@@ -532,15 +537,25 @@ ${ticketPromise(replies)}`,
         if (!sameSite(req, res, '/tickets/new')) return;
         const b = req.body || {};
         const check = tickets.validateNew({ site: b.site, subject: b.subject, message: b.message, pageUrl: b.page_url }, { sites: new Set(catalog.sites.map((x) => x.id)) });
-        if (!check.ok) return page(req, res, {
+        const safe = check.ok ? safety.validate({ reason: b.safety_reason, site: check.fields.site }, config.safetyReports) : check;
+        if (!safe.ok) return page(req, res, {
             title: 'Open a ticket', styles: ['kit.css'], css: ['css/site-picker.css'], scripts: ['site-picker.js'], crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: 'New' }],
-            body: html`<h1>Open a ticket</h1>${ticketForm({ values: { site: b.site, subject: b.subject, message: b.message, pageUrl: b.page_url }, problem: check.detail })}`,
+            body: html`<h1>Open a ticket</h1>${ticketForm({ values: { site: b.site, subject: b.subject, message: b.message, pageUrl: b.page_url, safetyReason: b.safety_reason }, problem: safe.detail })}`,
         }, 422);
         const row = await store.create(s, {
             requester: requesterOf(req), site: check.fields.site, subject: check.fields.subject,
             // Text only: this service never fetches a URL a caller sent.
-            pageUrl: check.fields.pageUrl, body: check.fields.message,
+            pageUrl: check.fields.pageUrl, body: check.fields.message, safetyReason: safe.reason,
         });
+        // Saved first, so the report can name the ticket staff answer in; the ticket page then says what happened.
+        // A repeat (a double click or a resent form) is the ticket already saved, and its report already went once.
+        if (safe.reason && !row.repeat) {
+            await ctx.safety.send(s, row, {
+                reason: safe.reason, body: check.fields.message,
+                as: (fn) => ctx.sso.asViewer(req, res, fn),
+                who: () => (signedIn(req) ? requesterOf(req) : null),
+            });
+        }
         return res.redirect(303, `/tickets/${row.id}`);
     });
 
@@ -717,6 +732,7 @@ ${out.next ? html`<p><a href="/tickets?before=${out.next}">Older tickets</a></p>
             body: html`<h1>${row.subject}</h1>
 <p>${ticketBadge(row.state)} <span class="muted small">${row.site ? html`about <a href="/sites/${row.site}">${row.site}</a>` : 'not about one site'} · opened ${time(row.created_at)}${isMine ? '' : html` · by ${guest.isGuest(row.requester) ? html`${badge('guest', 'warn')} ` : ''}<code>${row.requester}</code>`}</span></p>
 ${!isMine && row.guest_contact ? html`<p class="small muted">Email they gave: <code>${row.guest_contact}</code> (nothing is sent to it by itself)</p>` : ''}
+${row.safety_reason ? notice(safety.describe(row), row.safety_report === 'sent' ? 'info' : 'warn') : ''}
 ${row.page_url ? html`<p class="small muted">Page they were on: ${link ? html`<a href="${link}" rel="noopener nofollow">${row.page_url}</a>` : row.page_url} <span title="stored as text, never fetched">(text only)</span></p>` : ''}
 <ol class="conversation">${messages.map((m) => html`<li class="msg ${m.role}">
 <p class="msg-meta small muted"><b>${whoLabel(m)}</b> · ${time(m.created_at)}</p>
