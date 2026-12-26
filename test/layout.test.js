@@ -117,18 +117,24 @@ const BOOST = /<script src="\/shared\/boost\.js\?v=[0-9a-f]{12}" data-main="#mai
         assert.ok(!r.text.includes('/home/') && !r.text.includes('/mnt/'), 'no local filesystem path on the page');
     });
 
-    await check('public help pages say what they show on main (Shared opens it), with no tracker of their own', async () => {
+    await check('public help pages name what they show on main and open it through Shared\'s OpenVibeViews.open, one visit per main', async () => {
+        const mainTag = (text) => (/<main id="main"[^>]*>/.exec(text) || [''])[0];
         const mainRef = (text) => {
-            const tag = (/<main id="main"[^>]*>/.exec(text) || [''])[0];
-            const m = / data-ov-view-open="([^"]*)"/.exec(tag);
+            const m = / data-help-view-open="([^"]*)"/.exec(mainTag(text));
             return m ? m[1] : null;
         };
+        const client = require('fs').readFileSync(require('path').join(__dirname, '..', 'server', 'render', 'views-client.js'), 'utf8');
         const home = await t.get('/');
         assert.ok(!home.text.includes('data-view-ref'), 'the old ref is gone');
-        assert.ok(!home.text.includes("addEventListener('ov:boost:load',swap)"), 'no page-open tracker of its own');
+        // Not Shared's own data-ov-view-open: Shared resumes that open after a back/forward-cache restore (no fresh
+        // visit) and would open the page a second time beside Help's client.
+        assert.ok(!/data-ov-view-open/.test(mainTag(home.text)), 'main carries no marker Shared would open by itself');
+        assert.ok(home.text.includes(client.split('__OV_VIEWS_SRC__')[0]), 'the views client is inline on the page');
+        assert.ok(!home.text.includes('__OV_VIEWS_SRC__'), 'with the pinned ov-views.js filled in');
+        assert.ok(/SRC="\/shared\/ov-views\.js(?:\?v=[0-9a-f]+)?"/.test(home.text), 'the pinned /shared copy');
+        assert.ok(home.text.includes('V.open(r)'), 'opens go through Shared\'s OpenVibeViews.open');
         assert.ok(!home.text.includes('openvibe.media/api/v1/views'), 'the page posts no view itself');
-        assert.ok(!home.text.includes('OpenVibeViews.open('), 'no script of its own calls OpenVibeViews.open');
-        assert.ok(!/<script src="\/shared\/ov-views\.js/.test(home.text), 'navbar loads ov-views only where markers need it');
+        assert.ok(!/<script src="\/shared\/ov-views\.js/.test(home.text), 'no extra script tag in the page');
         assert.strictEqual(mainRef(home.text), 'help:page:home');
         assert.ok(home.text.includes('data-ov-view="help:site:openvibe.live"'));
         assert.strictEqual(mainRef((await t.get('/sites')).text), 'help:page:sites');
@@ -137,17 +143,11 @@ const BOOST = /<script src="\/shared\/boost\.js\?v=[0-9a-f]{12}" data-main="#mai
         assert.ok(article, 'the catalog has questions');
         assert.strictEqual(mainRef((await t.get(article.path)).text), `help:question:${article.path}`);
         assert.strictEqual(mainRef((await t.get('/search?q=live')).text), 'help:page:search');
-        // A bare /search has no card markers, only main's open: the navbar Help serves under /shared (the installed
-        // openvibe-shared pin, 4.532.0 or later) must load ov-views for [data-ov-view-open] by itself.
-        const bare = await t.get('/search');
-        assert.strictEqual(mainRef(bare.text), 'help:page:search');
-        assert.ok(!/data-ov-view(?:-count)?=/.test(bare.text), 'a bare search has no card markers to load ov-views');
-        const navbar = await t.get('/shared/navbar.js');
-        assert.strictEqual(navbar.status, 200);
-        assert.ok(/file:\s*["']ov-views\.js["'],\s*sel:\s*["'][^"']*\[data-ov-view-open\]/.test(navbar.text), 'the served navbar loads ov-views for a page open alone');
+        assert.strictEqual(mainRef((await t.get('/search')).text), 'help:page:search', 'a bare search opens too (the client loads ov-views.js itself)');
         // Signed-in private pages (tickets) and a missing question are not counted as public views.
         const privatePage = await t.get('/tickets', { as: user });
         assert.strictEqual(mainRef(privatePage.text), null, 'tickets carry no view ref');
+        assert.ok(privatePage.text.includes(client.split('__OV_VIEWS_SRC__')[0]), 'the client is there, so a Boost move to a public page still opens it');
         assert.ok(!privatePage.text.includes('data-ov-view'), 'tickets stay out of the view store');
         const missing = await t.get('/a/openvibe.live/no-such-question-here');
         assert.strictEqual(missing.status, 404);

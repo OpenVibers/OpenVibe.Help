@@ -26,6 +26,7 @@ const NETWORK_URL = 'https://openvibe.network';
 const SITE_NAME = 'OpenVibe.Help';
 const TAGLINE = 'Answers, support and a way to reach people.';
 const PUBLIC_DIR = path.join(__dirname, '..', '..', 'public');
+const VIEW_CLIENT = fs.readFileSync(path.join(__dirname, 'views-client.js'), 'utf8');
 // The product's own places: the main ones carry an icon (phones get them as the bottom tab bar), the rest fold into
 // the navbar's More (Shared 4.22). Search is the navbar's magnifier and What shipped is the footer's.
 const NAV = [
@@ -101,27 +102,18 @@ function renderPage(o) {
         ? html`<nav class="crumbs" aria-label="Breadcrumbs">${o.crumbs.map((c, i) => html`${i ? ' / ' : ''}${c.href ? html`<a href="${c.href}">${c.label}</a>` : c.label}`)}</nav>`
         : '';
     const scripts = (o.scripts || []).map((rel) => html`<script src="${asset(rel)}" defer></script>`);
-    // Public pages count in OpenVibe.Media's view store through openvibe-shared/ov-views (4.532.0): the page only says
-    // what it shows with data-ov-view-open="help:kind:id" on <main>, and Shared opens it once, also after a Boost move,
-    // and stops it when the page is left. A page without o.view (tickets, staff, a 404) says nothing and is not counted.
+    // Public pages count in OpenVibe.Media's view store through openvibe-shared/ov-views (4.532.0). <main> names what it
+    // shows with data-help-view-open="help:kind:id"; the inline views-client.js opens it through OpenVibeViews.open, one
+    // visit per displayed main: a Boost move ends the old visit and opens the new one, leaving the page ends it, and a page
+    // restored from the back/forward cache is a fresh visit (0 s, then its own seconds), as Help's own tracker counted
+    // it. Not Shared's data-ov-view-open: Shared resumes that same open after a restore (0, 1, then 2 s in all) and
+    // cannot end it without sending its seconds twice. The client loads the pinned ov-views.js itself when the navbar
+    // has not (a page with no card markers, or a crawler that the navbar hands an empty one: Media counts bot opens),
+    // never beside a real copy. A page without o.view (tickets, staff, a 404) names nothing and is not counted.
     const viewRef = o.view && typeof o.view === 'object' && o.view.kind && o.view.id
         ? `help:${String(o.view.kind)}:${String(o.view.id)}`
         : '';
-    // A crawler that runs scripts (Googlebot) is one the navbar hands every sibling script as an empty one (Shared
-    // navbar.js siblingV, window.__ovCrawler), ov-views.js too, so its page open never reached Media, though Media
-    // counts bot opens in the public number and Help's own sender used to report them. On a page that opens an item,
-    // Help loads the pinned ov-views.js itself for that visitor only, once, and never beside a real copy.
-    const crawlerViews = viewRef ? `
-  const views = () => {
-    if (window.__ovCrawler !== true || window.OpenVibeViews || document.getElementById('help-views-loader') || !document.querySelector('main [data-ov-view-open], main[data-ov-view-open]')) return;
-    const nav = document.getElementById('ov-views-loader');
-    if (nav && !/^data:/.test(nav.getAttribute('src') || '')) return;
-    const s = document.createElement('script');
-    s.id = 'help-views-loader'; s.async = true; s.src = ${JSON.stringify(ovServe.url('ov-views.js')).replace(/</g, '\\u003c')};
-    document.head.appendChild(s);
-  };
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', views); else views();
-  document.addEventListener('ov:boost:load', views);` : '';
+    const viewClient = VIEW_CLIENT.replace('__OV_VIEWS_SRC__', () => JSON.stringify(ovServe.url('ov-views.js')).replace(/</g, '\\u003c'));
     return shell.page({
         name: SITE_NAME,
         lang: 'en',
@@ -152,12 +144,13 @@ ${render(scripts)}
         body: `<a class="skip" href="#main">Skip to content</a>
 <div id="navbar-mount"></div>
 <noscript><div class="account-bar" role="navigation" aria-label="Account">${render(account)}</div></noscript>
-<main id="main" class="page"${viewRef ? ` data-ov-view-open="${esc(viewRef)}"` : ''} data-ov-nav-return="${navReturnAttr}">
+<main id="main" class="page"${viewRef ? ` data-help-view-open="${esc(viewRef)}"` : ''} data-ov-nav-return="${navReturnAttr}">
 ${render(crumbs)}
 ${render(o.body)}
 ${o.path === '/' ? foldBlock({ id: 'shipped', head: `<h2 id="h-shipped">Recently shipped on ${SITE_NAME}</h2>`, html: frame.shipped({ service: 'help', title: `Recently shipped on ${SITE_NAME}` }) }) : ''}
 </main>
 <script>
+${viewClient}
 (() => {
   const read = () => document.getElementById('main')?.dataset.ovNavReturn;
   let applied = read();
@@ -168,7 +161,7 @@ ${o.path === '/' ? foldBlock({ id: 'shipped', head: `<h2 id="h-shipped">Recently
     applied = next;
   };
   document.addEventListener('ov:boost:load', sync);
-  window.addEventListener('pageshow', sync);${crawlerViews}
+  window.addEventListener('pageshow', sync);
 })();
 </script>`,
     });

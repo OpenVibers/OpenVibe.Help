@@ -3,23 +3,21 @@
  * Views on every question (the owner, 12-25: "add the views feature to everything else … so we can see how many
  * engagement"). Every question card — the home's popular questions, a site's questions, the questions under an answer,
  * the search hits — names its item as help:question:<path> and holds a [data-ov-view-count] place in its meta line; the
- * question's own page says data-ov-view-open="help:question:<path>" on <main> and shows the same number by its date. One
+ * question's own page says data-help-view-open="help:question:<path>" on <main> and shows the same number by its date. One
  * item, one ref. A ticket (private) carries no ref and no count place.
  *
  * The last check runs openvibe-shared's own ov-views.js (the pinned one) over the rendered pages with Media's count API
- * stubbed: the places fill with the eye and the number, the question page's open reaches Media's POST (Shared 4.532.0
- * reads data-ov-view-open; Help has no sender of its own), and a ticket page asks for nothing and sends nothing. Then
- * the page's own inline script runs as a crawler's browser would after Shared's navbar, which hands a crawler an empty
- * ov-views.js: the page loads the pinned /shared copy itself, and the crawler's open still reaches Media.
+ * stubbed, behind the page's own inline client: the places fill with the eye and the number, the question page's open
+ * reaches Media's POST (the client opens main's item through OpenVibeViews.open; Help has no sender of its own), and a
+ * ticket page asks for nothing and sends nothing. For a crawler, Shared's navbar hands it an empty ov-views.js: the
+ * page loads the pinned /shared copy itself, and the crawler's open still reaches Media.
  */
 const assert = require('assert');
-const fs = require('fs');
 const vm = require('node:vm');
 const { parseHTML } = require('linkedom');
 const { boot, check, done } = require('./helpers/boot');
 
 const SAME = { 'sec-fetch-site': 'same-origin' };
-const VIEWS_JS = fs.readFileSync(require.resolve('openvibe-shared/ov-views'), 'utf8');
 const ref = (a) => `help:question:${a.path}`;
 
 (async () => {
@@ -72,7 +70,8 @@ const ref = (a) => `help:question:${a.path}`;
     await check('every question page opens its own item, shows its number by the date, and counts the questions under it', async () => {
         for (const a of catalog.articles) {
             const d = await doc(a.path);
-            assert.strictEqual(d.getElementById('main').getAttribute('data-ov-view-open'), ref(a), a.path);
+            assert.strictEqual(d.getElementById('main').getAttribute('data-help-view-open'), ref(a), a.path);
+            assert.strictEqual(d.getElementById('main').getAttribute('data-ov-view-open'), null, `${a.path}: no marker Shared would open beside Help's client`);
             const meta = d.querySelector('.answer-meta');
             const place = meta && meta.querySelector('[data-ov-view-count]');
             assert.ok(place, `${a.path}: no count place in the meta line`);
@@ -108,11 +107,12 @@ const ref = (a) => `help:question:${a.path}`;
     });
 
     await check('Shared\'s ov-views.js fills each place with the eye and Media\'s number, nothing when Media fails; a ticket page asks for nothing', async () => {
-        const run = async (html, { down = false, crawler = false, navLoader = '', viaPage = false, ua = '' } = {}) => {
-            const { document } = parseHTML(html);
+        const run = async (html, { down = false, crawler = false, navLoader = '', ua = '' } = {}) => {
+            const { document, window } = parseHTML(html);
             // What the navbar leaves behind before a page's own scripts run: its ov-views loader tag (for a crawler an
             // empty data: script, Shared navbar.js siblingV) and window.__ovCrawler for a crawler.
-            if (navLoader) { const s = document.createElement('script'); s.id = 'ov-views-loader'; s.setAttribute('src', navLoader); document.head.appendChild(s); }
+            let navEl = null;
+            if (navLoader) { navEl = document.createElement('script'); navEl.id = 'ov-views-loader'; navEl.setAttribute('src', navLoader); document.head.appendChild(navEl); }
             const asked = [];
             const sent = [];
             const on = new Map();   // the window's listeners: leaving the page fires its pagehide, which flushes the queue at once
@@ -140,24 +140,26 @@ const ref = (a) => `help:question:${a.path}`;
             sandbox.window = sandbox;
             sandbox.globalThis = sandbox;
             if (crawler) sandbox.__ovCrawler = true;
+            // The page's own inline scripts, as the browser runs them (before the deferred navbar's async loads finish);
+            // then the ov-views.js the page or the navbar put in <head>, fetched from this app (the pinned /shared copy),
+            // and its load event, as the browser would. A data: copy (the navbar's for a crawler) is empty.
+            const context = vm.createContext(sandbox);
+            for (const sc of document.querySelectorAll('body script:not([src])')) {
+                const type = sc.getAttribute('type');
+                if (!type || type === 'text/javascript') vm.runInContext(sc.textContent, context, { filename: 'page-inline.js' });
+            }
             const loaded = [];
-            if (viaPage) {
-                // The page's own inline scripts, as the browser runs them after the deferred navbar; then whatever script
-                // they added to <head>, fetched from this app (the pinned /shared copy), as the browser would load it.
-                const context = vm.createContext(sandbox);
-                for (const sc of document.querySelectorAll('body script:not([src])')) {
-                    const type = sc.getAttribute('type');
-                    if (!type || type === 'text/javascript') vm.runInContext(sc.textContent, context, { filename: 'page-inline.js' });
-                }
-                const added = document.getElementById('help-views-loader');
-                if (added) {
-                    const src = added.getAttribute('src');
-                    loaded.push(src);
-                    const got = await t.get(src);
-                    assert.strictEqual(got.status, 200, `${src}: ${got.status}`);
-                    vm.runInContext(got.text, context, { filename: src });
-                }
-            } else vm.runInNewContext(VIEWS_JS, sandbox, { filename: 'ov-views.js' });
+            for (const id of ['ov-views-loader', 'help-views-loader']) {
+                const el = document.getElementById(id);
+                if (!el) continue;
+                const src = el.getAttribute('src') || '';
+                if (el !== navEl) loaded.push(src);
+                if (/^data:/.test(src)) continue;
+                const got = await t.get(src);
+                assert.strictEqual(got.status, 200, `${src}: ${got.status}`);
+                vm.runInContext(got.text, context, { filename: src });
+                el.dispatchEvent(new window.Event('load'));
+            }
             await new Promise((r) => setTimeout(r, 150));
             for (const fn of [...(on.get('pagehide') || [])]) fn({ type: 'pagehide', persisted: false });
             const opens = sent.flatMap((b) => b.events).filter((e) => e.how === 'open').map((e) => ({ ref: `${e.ref.service}:${e.ref.kind}:${e.ref.id}`, site: e.ref.site, seconds: e.seconds }));
@@ -182,7 +184,7 @@ const ref = (a) => `help:question:${a.path}`;
         const down = await run((await t.get(a.path)).text, { down: true });
         assert.ok(down.asked.includes(ref(a)), 'it asked');
         for (const el of down.document.querySelectorAll('[data-ov-view-count]')) assert.strictEqual(el.textContent, '', 'an unknown number is no number');
-        const ticket = await run((await t.get('/tickets', { as: kim })).text);
+        const ticket = await run((await t.get('/tickets', { as: kim })).text, { navLoader: '/shared/ov-views.js' });
         assert.deepStrictEqual(ticket.asked, [], 'a ticket page asks for no number');
         assert.deepStrictEqual(ticket.sent, [], 'a ticket page sends no view to Media, not even as it is left');
         assert.ok(!ticket.document.querySelector('.ov-view-count'), 'and shows none');
@@ -195,23 +197,23 @@ const ref = (a) => `help:question:${a.path}`;
         assert.ok(/__ovCrawler\s*=\s*(?:true|!0)/.test(served) && /\/\\\.js\$\/\.test\(\w+\)\s*\?\s*["']data:text\/javascript,["']/.test(served),
             'the served navbar still marks a crawler and blanks its scripts (if not, this loader can go)');
         const BOT = 'Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
-        const bot = await run((await t.get(a.path)).text, { viaPage: true, crawler: true, navLoader: 'data:text/javascript,', ua: BOT });
+        const bot = await run((await t.get(a.path)).text, { crawler: true, navLoader: 'data:text/javascript,', ua: BOT });
         assert.strictEqual(bot.loaded.length, 1, 'the page loaded ov-views.js for the crawler');
         assert.ok(/^\/shared\/ov-views\.js(?:\?v=[0-9a-f]+)?$/.test(bot.loaded[0]), `the pinned copy beside the navbar: ${bot.loaded[0]}`);
         assert.ok(bot.opens.length >= 1, `the crawler's open reached Media (${JSON.stringify(bot.sent)})`);
         assert.ok(bot.opens.every((o) => o.ref === ref(a) && o.site === 'help'), `only its own item opens: ${JSON.stringify(bot.opens)}`);
         assert.strictEqual(bot.opens[0].seconds, 0, 'at once, as for a person');
         assert.ok(bot.opens.length <= 2, `one open and its close: ${JSON.stringify(bot.opens)}`);
-        const botHome = await run((await t.get('/')).text, { viaPage: true, crawler: true, navLoader: 'data:text/javascript,', ua: BOT });
+        const botHome = await run((await t.get('/')).text, { crawler: true, navLoader: 'data:text/javascript,', ua: BOT });
         assert.ok(botHome.opens.some((o) => o.ref === 'help:page:home'), 'the home opens for a crawler too');
         // A person: the navbar loads the real copy itself, so the page adds none (no second sender).
-        const person = await run((await t.get(a.path)).text, { viaPage: true, navLoader: '/shared/ov-views.js' });
+        const person = await run((await t.get(a.path)).text, { navLoader: '/shared/ov-views.js' });
         assert.deepStrictEqual(person.loaded, [], 'no copy of its own for a person');
         // A crawler whose navbar loads the real copy (a later Shared that stops blanking): still none of its own.
-        const realNav = await run((await t.get(a.path)).text, { viaPage: true, crawler: true, navLoader: '/shared/ov-views.js', ua: BOT });
+        const realNav = await run((await t.get(a.path)).text, { crawler: true, navLoader: '/shared/ov-views.js', ua: BOT });
         assert.deepStrictEqual(realNav.loaded, [], 'never beside the navbar\'s real copy');
         // A private page opens nothing for a crawler either.
-        const botTicket = await run((await t.get('/tickets', { as: kim })).text, { viaPage: true, crawler: true, navLoader: 'data:text/javascript,', ua: BOT });
+        const botTicket = await run((await t.get('/tickets', { as: kim })).text, { crawler: true, navLoader: 'data:text/javascript,', ua: BOT });
         assert.deepStrictEqual(botTicket.loaded, [], 'a ticket page loads no view client');
         assert.deepStrictEqual(botTicket.sent, [], 'and sends nothing');
     });
