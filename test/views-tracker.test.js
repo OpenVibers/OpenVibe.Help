@@ -1,52 +1,87 @@
 'use strict';
 /**
- * Help page-open tracker (server/render/views-client.js): one disposable tracker per displayed <main>. Boost swaps <main>
- * without a page load, so Home -> Sites -> Question -> Back must end each previous visit with its real elapsed
- * seconds and start the new one; a short visit must never leave a timer that reports 5 s; aborted/prefetched
- * navigation must not end the active visit; switching to an untracked <main> ends the old visit and starts none.
+ * Help's page-open client (server/render/views-client.js) over the real pinned openvibe-shared ov-views.js: one visit
+ * per displayed <main>. Boost swaps <main> without a load, so Home -> Sites -> Question -> Back ends each visit with its
+ * own floored seconds and opens the next; an untracked <main> ends the old visit and opens none; leaving ends the visit
+ * once; and a page restored from the back/forward cache is a fresh visit (0 s, then its own seconds), not Shared's
+ * data-ov-view-open resuming the old one (0, 1, 2). Every event is what Shared really POSTs to Media.
  */
 const assert = require('assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function makeEnv(blockStorage = false) {
+const VIEWS_JS = fs.readFileSync(require.resolve('openvibe-shared/ov-views'), 'utf8');
+const SRC = '/shared/ov-views.js?v=test';
+const CLIENT = fs.readFileSync(path.join(__dirname, '..', 'server', 'render', 'views-client.js'), 'utf8')
+    .replace('__OV_VIEWS_SRC__', JSON.stringify(SRC));
+
+function makeEnv({ shared = true, navLoader = '' } = {}) {
     let now = 1_700_000_000_000;
     let nextTimer = 1;
     const timers = new Map();
     const events = [];
-    const docListeners = new Map();
-    const winListeners = new Map();
-    const attrs = { 'data-view-ref': JSON.stringify({ service: 'help', kind: 'page', id: 'home', site: 'help' }) };
-    const main = {
-        getAttribute: (name) => (Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null),
+    const listeners = { doc: [], win: [] };
+    const attrs = { 'data-help-view-open': 'help:page:home' };
+    const main = { nodeType: 1, getAttribute: (n) => (Object.prototype.hasOwnProperty.call(attrs, n) ? attrs[n] : null) };
+    const head = [];
+    const element = (tag) => {
+        const a = {};
+        const on = [];
+        return {
+            tagName: tag.toUpperCase(), nodeType: 1,
+            get id() { return a.id || ''; }, set id(v) { a.id = String(v); },
+            get src() { return a.src || ''; }, set src(v) { a.src = String(v); },
+            getAttribute: (n) => (n in a ? a[n] : null), setAttribute: (n, v) => { a[n] = String(v); },
+            addEventListener: (type, fn) => on.push({ type, fn }),
+            fire: (type) => { for (const l of on.filter((x) => x.type === type)) l.fn({ type }); },
+        };
+    };
+    const add = (list, type, fn, opts) => list.push({ type, fn, capture: opts === true || !!(opts && opts.capture), once: !!(opts && opts.once) });
+    const remove = (list, type, fn) => { const i = list.findIndex((l) => l.type === type && l.fn === fn); if (i >= 0) list.splice(i, 1); };
+    const document = {
+        nodeType: 9, hidden: false, readyState: 'complete', body: null,
+        head: { appendChild: (el) => head.push(el) },
+        getElementById: (id) => (id === 'main' ? main : head.find((el) => el.id === id) || null),
+        querySelectorAll: () => [],
+        querySelector: () => null,
+        createElement: element,
+        addEventListener: (type, fn, opts) => add(listeners.doc, type, fn, opts),
+        removeEventListener: (type, fn) => remove(listeners.doc, type, fn),
     };
     const storage = new Map();
-    const document = {
-        hidden: false,
-        readyState: 'complete',
-        getElementById: (id) => (id === 'main' ? main : null),
-        addEventListener: (type, fn) => { if (!docListeners.has(type)) docListeners.set(type, []); docListeners.get(type).push(fn); },
-        removeEventListener: (type, fn) => { const a = docListeners.get(type) || []; const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); },
-    };
     const window = {
         document,
         location: { hostname: 'openvibe.help' },
         navigator: {},
-        sessionStorage: blockStorage ? { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } } : { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)) },
-        crypto: { getRandomValues: (buf) => { for (let i = 0; i < buf.length; i++) buf[i] = (i + 7) % 64; return buf; } },
-        setTimeout: (fn, ms) => { const id = nextTimer++; timers.set(id, { due: now + Math.max(0, Number(ms) || 0), fn }); return id; },
-        clearTimeout: (id) => { timers.delete(id); },
-        fetch: (url, opts) => {
-            const body = JSON.parse(opts.body);
-            for (const ev of body.events) events.push({ url, ...ev });
-            return Promise.resolve({ ok: true });
+        sessionStorage: { getItem: (k) => (storage.has(k) ? storage.get(k) : null), setItem: (k, v) => storage.set(k, String(v)) },
+        crypto: { getRandomValues: (b) => { for (let i = 0; i < b.length; i++) b[i] = (i + 7) % 64; return b; } },
+        // Answered at once, so Shared's one-POST-in-flight rule never holds a batch back in this synchronous run.
+        fetch: (url, init) => {
+            assert.strictEqual(url, 'https://openvibe.media/api/v1/views');
+            for (const ev of JSON.parse(init.body).events) events.push(ev);
+            return { then(ok) { ok({ ok: true }); } };
         },
-        addEventListener: (type, fn) => { if (!winListeners.has(type)) winListeners.set(type, []); winListeners.get(type).push(fn); },
-        removeEventListener: (type, fn) => { const a = winListeners.get(type) || []; const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); },
+        addEventListener: (type, fn, opts) => add(listeners.win, type, fn, opts),
+        removeEventListener: (type, fn) => remove(listeners.win, type, fn),
     };
-    function dispatch(map, type, extra = {}) {
-        for (const fn of [...(map.get(type) || [])]) fn({ type, ...extra });
+    const setTimeout = (fn, ms) => { const id = nextTimer++; timers.set(id, { due: now + Math.max(0, Number(ms) || 0), fn }); return id; };
+    const clearTimeout = (id) => { timers.delete(id); };
+    const context = { window, document, setTimeout, clearTimeout, Date: class extends Date { static now() { return now; } }, Math, JSON, Uint8Array, Map, Set, WeakMap, WeakSet, Promise, Number, String, Object, Array };
+    Object.assign(window, { setTimeout, clearTimeout });
+    context.globalThis = context;
+    vm.createContext(context);
+    // Browsers call capturing listeners on the window before the others (the DOM's at-target order).
+    function dispatch(list, type, extra = {}) {
+        const ev = { type, ...extra };
+        for (const l of [...list.filter((x) => x.type === type && x.capture), ...list.filter((x) => x.type === type && !x.capture)]) {
+            if (l.once) remove(list, type, l.fn);
+            l.fn(ev);
+        }
+    }
+    // Shared batches and POSTs every 2 s: send what it holds without moving the clock.
+    function drain() {
+        for (const [id, t] of [...timers]) if (/flushTimer = 0/.test(String(t.fn))) { timers.delete(id); t.fn(); }
     }
     function tick(ms) {
         const target = now + ms;
@@ -60,122 +95,109 @@ function makeEnv(blockStorage = false) {
         }
         now = target;
     }
-    function setRef(value) {
-        if (value == null) delete attrs['data-view-ref'];
-        else attrs['data-view-ref'] = JSON.stringify(value);
-    }
-    function ref(kind, id) { return { service: 'help', kind, id, site: 'help' }; }
-    function state() { return { now, timers, events, main, document, window, attrs }; }
-    const context = { window, document, Date: { now: () => now }, Math, JSON, Uint8Array, setTimeout: window.setTimeout, clearTimeout: window.clearTimeout };
-    context.globalThis = context;
-    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'server', 'render', 'views-client.js'), 'utf8'), context, { filename: 'views.js' });
+    const runShared = () => vm.runInContext(VIEWS_JS, context, { filename: 'ov-views.js' });
+    if (navLoader) { const s = element('script'); s.id = 'ov-views-loader'; s.setAttribute('src', navLoader); head.push(s); }
+    if (shared) runShared();   // the navbar's copy came first
+    vm.runInContext(CLIENT, context, { filename: 'views-client.js' });
     return {
-        state, tick, ref, setRef,
-        load(value) { setRef(value); dispatch(docListeners, 'ov:boost:load'); },
-        before() { dispatch(docListeners, 'ov:boost:before'); },
-        pagehide() { dispatch(winListeners, 'pagehide'); },
-        pageshow(persisted = false) { dispatch(winListeners, 'pageshow', { persisted }); },
-        pageEvents(id) { return events.filter((e) => e.ref.id === id).map((e) => e.seconds); },
+        tick, drain, head, attrs, events, runShared,
+        load(ref) { if (ref == null) delete attrs['data-help-view-open']; else attrs['data-help-view-open'] = ref; dispatch(listeners.doc, 'ov:boost:load'); },
+        pagehide(persisted = false) { dispatch(listeners.win, 'pagehide', { persisted }); },
+        pageshow(persisted = false) { dispatch(listeners.win, 'pageshow', { persisted }); },
+        seconds(key) { drain(); return events.filter((e) => e.how === 'open' && `${e.ref.service}:${e.ref.kind}:${e.ref.id}` === key).map((e) => e.seconds); },
     };
 }
 
 (async () => {
-    // Home -> Sites -> Question -> Back: each tracker stops with its own elapsed seconds; no short 5-second open.
+    // persisted-pageshow-starts-fresh: leave Home after 1.2 s into the back/forward cache, come back, leave after 1 s.
     {
         const h = makeEnv();
-        assert.deepStrictEqual(h.pageEvents('home'), [0], 'initial main opens once');
-        h.tick(1900);
-        h.load(h.ref('page', 'sites'));
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 1], 'home stops at its real 1.9 s (floored to 1 s), no 5 s timer');
-        assert.deepStrictEqual(h.pageEvents('sites'), [0], 'sites opens once');
-        h.tick(1000);
-        h.load(h.ref('question', '/'));
-        assert.deepStrictEqual(h.pageEvents('sites'), [0, 1], 'sites stops at 1 s');
-        assert.deepStrictEqual(h.pageEvents('/'), [0]);
-        h.tick(1000);
-        h.load(h.ref('page', 'home'));
-        assert.deepStrictEqual(h.pageEvents('/'), [0, 1], 'question stops at 1 s');
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 1, 0], 'home re-opens on Back');
-        h.tick(1000);
-        h.pagehide();
-        assert.ok(!h.state().events.some((e) => e.seconds === 5), 'no tracker ever sent a 5-second open for these short visits');
-    }
-
-    // Switching to an untracked page ends the active visit and starts none.
-    {
-        const h = makeEnv();
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0], 'the page opens once');
         h.tick(1200);
-        h.load(null);
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 1], 'the old view ends when the untracked page is shown');
-        assert.strictEqual(h.state().events.length, 2, 'no new open for the untracked page');
-        h.tick(10000);
-        assert.strictEqual(h.state().events.length, 2, 'no stale timer fires after the switch');
-    }
-
-    // A started/aborted boost navigation (before, no load) and a prefetched page do not end the active visit.
-    {
-        const h = makeEnv();
-        h.load(h.ref('page', 'sites'));
+        h.pagehide(true);
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 1], 'leaving into the cache ends the visit at its floored 1.2 s');
+        h.pageshow(false);
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 1], 'a pageshow that is no restore opens nothing');
+        h.pageshow(true);
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 1, 0], 'the restored page is a fresh visit');
         h.tick(1000);
-        h.before();                         // navigation started, not committed
-        h.state().window.fetch('/prefetched-page', { body: JSON.stringify({ events: [] }) });
-        h.tick(4000);
-        assert.deepStrictEqual(h.pageEvents('sites'), [0, 5], 'the active visit kept timing through the aborted move');
-        h.load(h.ref('question', '/'));
-        assert.deepStrictEqual(h.pageEvents('sites'), [0, 5, 5], 'the visit ends only when the new main is displayed');
-        assert.deepStrictEqual(h.pageEvents('/'), [0]);
+        h.pagehide(true);
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 1, 0, 1], 'the restored visit ends with its own 1 s, not 2 s in all');
+        h.tick(70000);
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 1, 0, 1], 'nothing of either visit fires in the cache');
+        assert.ok(h.events.every((e) => e.ref.site === 'help' && typeof e.session === 'string'), 'site help, one session');
     }
 
-    // pagehide still ends the active visit once; timers are cleared.
+    // Home -> Sites -> Question -> Back through Boost: each visit ends with its own seconds, no 5 s for a short one.
     {
         const h = makeEnv();
-        h.tick(1300);
+        h.tick(1900);
+        h.load('help:page:sites');
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 1], 'home ends at 1.9 s floored, no 5 s timer');
+        assert.deepStrictEqual(h.seconds('help:page:sites'), [0]);
+        h.tick(1000);
+        h.load('help:question:/a/openvibe.live/x');
+        assert.deepStrictEqual(h.seconds('help:page:sites'), [0, 1]);
+        assert.deepStrictEqual(h.seconds('help:question:/a/openvibe.live/x'), [0]);
+        h.tick(1000);
+        h.load('help:page:home');
+        assert.deepStrictEqual(h.seconds('help:question:/a/openvibe.live/x'), [0, 1]);
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 1, 0], 'home opens again on Back');
+        h.tick(1000);
         h.pagehide();
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 1]);
-        h.tick(10000);
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 1], 'no open after pagehide');
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 1, 0, 1]);
+        assert.ok(!h.events.some((e) => e.seconds === 5), 'no short visit sent a 5 s open');
     }
 
-    // Floor the elapsed time on exit on both sides of the 5 s cutoff.
+    // An untracked main ends the visit and opens none; leaving ends a visit once; 5 s is reached, never rounded up.
     {
         const h = makeEnv();
         h.tick(4999);
         h.load(null);
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 4], '4.999 visible seconds report 4, never a rounded-up 5');
-        h.load(h.ref('page', 'home'));
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 4], '4.999 s is 4, never a rounded-up 5');
+        h.tick(10000);
+        assert.strictEqual(h.events.length, 2, 'nothing for the untracked page, no stale timer');
+        h.load('help:page:home');
         h.tick(5000);
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 4, 0, 5], 'the 5 s event fires at the cutoff, not before');
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 4, 0, 5], 'the 5 s event at the cutoff');
         h.pagehide();
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 4, 0, 5, 5]);
+        h.tick(70000);
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0, 4, 0, 5, 5], 'leaving ends it once');
     }
 
-    // A persisted pageshow (browser Back from bfcache) re-arms the current main even after pagehide stopped it.
+    // ov-views.js not there yet: the client loads the pinned copy itself, once, and opens when it has run.
     {
-        const h = makeEnv();
-        h.tick(1200);
-        h.pagehide();
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 1]);
-        h.pageshow(false);
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 1], 'non-persisted pageshow does not duplicate the open');
-        h.pageshow(true);
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 1, 0], 'persisted pageshow starts a fresh tracker');
-        h.tick(1000);
-        h.pagehide();
-        assert.deepStrictEqual(h.pageEvents('home'), [0, 1, 0, 1], 'the restored visit ends with its own elapsed time');
+        const h = makeEnv({ shared: false });
+        const added = h.head.filter((el) => el.tagName === 'SCRIPT');
+        assert.strictEqual(added.length, 1, 'one copy');
+        assert.strictEqual(added[0].id, 'ov-views-loader', 'under the navbar\'s id, so the navbar adds no second one');
+        assert.strictEqual(added[0].getAttribute('src'), SRC);
+        h.load('help:page:sites');
+        assert.strictEqual(h.head.length, 1, 'a Boost move before it ran adds no second copy');
+        h.runShared();
+        added[0].fire('load');
+        assert.deepStrictEqual(h.seconds('help:page:sites'), [0], 'the page on screen opens once Shared is there');
+        assert.deepStrictEqual(h.seconds('help:page:home'), [], 'the page left before Shared ran is not opened late');
     }
 
-    // Storage blocked: the initial open and the 5 s/pagehide dwell updates keep one per-page session id.
+    // A crawler: the navbar's loader is an empty data: script, so the client adds the real one beside it.
     {
-        const h = makeEnv(true);
-        assert.deepStrictEqual(h.pageEvents('home'), [0]);
-        h.tick(5000);
-        h.pagehide();
-        const sessions = new Set(h.state().events.map((e) => e.session));
-        assert.strictEqual(sessions.size, 1, 'no storage still means one session id for this page');
-        const [session] = [...sessions];
-        assert.ok(session && session.length >= 16, 'a fallback id is still generated');
-        assert.ok(session !== 'undefined' && !session.includes('NaN'));
+        const h = makeEnv({ shared: false, navLoader: 'data:text/javascript,' });
+        const own = h.head.find((el) => el.id === 'help-views-loader');
+        assert.ok(own && own.getAttribute('src') === SRC, 'the pinned copy for a crawler');
+        h.runShared();
+        own.fire('load');
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0], 'a crawler\'s open reaches Media');
     }
 
-    console.log('Help views tracker: one disposable tracker per main, floored elapsed seconds, ov:boost, blocked-storage session, aborted/prefetch and persisted-pageshow cases passed');
+    // The navbar's real copy is on its way: the client waits for it and adds none.
+    {
+        const h = makeEnv({ shared: false, navLoader: '/shared/ov-views.js?v=nav' });
+        assert.strictEqual(h.head.length, 1, 'no copy of its own beside the navbar\'s');
+        h.runShared();
+        h.head[0].fire('load');
+        assert.deepStrictEqual(h.seconds('help:page:home'), [0]);
+    }
+
+    console.log('Help views client: fresh visit after a back/forward-cache restore, one visit per main across Boost, floored seconds, loader cases passed');
 })().catch((err) => { console.error(err); process.exit(1); });

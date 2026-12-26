@@ -119,7 +119,7 @@ const WITH_FAQ = [
                 assert.ok(r.text.includes(esc(entry.answer)), `${article.path}: the answer is not the manifest's`);
                 assert.match(r.text, /class="small muted answer-meta"/, `${article.path}: no one-line site facts`);
                 assert.ok(r.text.includes(`>${esc(article.site)}</a>`), `${article.path}: the site's domain is not linked`);
-                assert.match(r.text, /checked \d{1,2} [A-Z][a-z]{2} \d{4}/, `${article.path}: no checked date`);
+                assert.match(r.text, /checked (?:<\/span>)?\d{1,2} [A-Z][a-z]{2} \d{4}/, `${article.path}: no checked date`);
                 assert.ok(r.text.includes('title="When Help last read the site\'s manifest"'), `${article.path}: the checked date has no tooltip`);
                 assert.ok(r.text.includes('Where this answer comes from'), `${article.path}: no source fold`);
                 assert.match(r.text, /<details class="ovk-fold" id="answer-source">/, `${article.path}: the source is not a closed fold`);

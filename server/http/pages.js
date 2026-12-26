@@ -193,7 +193,7 @@ ${raw(foldBlock({
     head: '<h2 id="h-popular">Popular questions</h2>',
     html: render(html`<section class="sc-sec" aria-labelledby="h-popular"><h2>Popular questions</h2>
 <p class="sc-lede">One question from each site in turn, answered the way the site answers it in its own manifest.</p>
-<div class="q-faq">${catalog.popular.map((a) => html`<details><summary data-ov-view="help:question:${a.path}"><span>${a.question}</span><span class="q-site">${String(a.siteName).replace(/^OpenVibe\./, '')}</span></summary><p>${a.answer}</p><p class="small"><a href="${a.path}">The answer's own page</a> · <a href="/sites/${a.site}">Every ${String(a.siteName).replace(/^OpenVibe\./, '')} question</a></p></details>`)}</div>
+<div class="q-faq">${catalog.popular.map((a) => html`<details><summary data-ov-view="help:question:${a.path}"><span>${a.question}</span><span class="q-meta"><span class="q-site">${String(a.siteName).replace(/^OpenVibe\./, '')}</span><span class="q-views" data-ov-view-count></span></span></summary><p>${a.answer}</p><p class="small"><a href="${a.path}">The answer's own page</a> · <a href="/sites/${a.site}">Every ${String(a.siteName).replace(/^OpenVibe\./, '')} question</a></p></details>`)}</div>
 <p class="small"><a href="/sites">Every question, site by site</a></p></section>`),
 }))}
 <section class="sc-sec" aria-labelledby="h-contact"><h2 id="h-contact">Contact support</h2>
@@ -289,7 +289,7 @@ ${articles.length
 ${articles.map((a) => html`<article class="faq-item" id="${a.anchor}" data-ov-view="help:question:${a.path}">
 <h3><a href="${a.path}">${a.question}</a></h3>
 ${textBlock(a.answer)}
-<p class="small"><a href="${a.path}">Open this question on its own page</a></p></article>`)}`
+<p class="small"><a href="${a.path}">Open this question on its own page</a><span class="q-views" data-ov-view-count></span></p></article>`)}`
         : raw(kit.empty({ icon: 'chat', title: 'No questions yet', text: `Nobody has written answers for ${site.name || site.domain} here yet.${site.state === 'coming' ? ' The site is still being built.' : ''} Ask us and we'll answer, or look around ${site.domain} itself.`, action: { href: '/tickets/new', label: 'Ask us instead', icon: 'mail' } }))}
 </section>`,
         });
@@ -327,14 +327,14 @@ ${textBlock(a.answer)}
             ]),
             body: html`<article class="answer">
 <h1>${article.question}</h1>
-<p class="small muted answer-meta"><a href="/sites/${article.site}">${article.siteName}</a> · ${domain} · ${siteBadge(article.siteState)} · <time datetime="${catalog.generatedAt}" title="When Help last read the site's manifest">checked ${shortDate(catalog.generatedAt)}</time></p>
+<p class="small muted answer-meta"><a href="/sites/${article.site}">${article.siteName}</a><span class="wide-only"> · ${domain}</span> · ${siteBadge(article.siteState)} · <time datetime="${catalog.generatedAt}" title="When Help last read the site's manifest"><span class="wide-only">checked </span>${shortDate(catalog.generatedAt)}</time><span class="q-views" data-ov-view-count="help:question:${article.path}"></span></p>
 ${raw(linkedAnswer.html)}
 <p class="site-links"><a class="sc-btn" href="/sites/${article.site}">Everything ${article.siteName} answers</a>
 ${site ? html`<a class="sc-btn" href="${site.url}" rel="noopener nofollow">${site.domain}</a><a class="sc-btn" href="${site.updatesUrl}" rel="noopener nofollow">What shipped</a>` : ''}</p>
 ${raw(kit.fold({ id: 'answer-source', title: 'Where this answer comes from', body: render(provenance(article.provenance)) }))}
 </article>
 <section class="sc-sec" aria-labelledby="h-more"><h2 id="h-more">Other questions from ${article.siteName}</h2>
-<ul class="q-list">${(catalog.bySite.get(article.site) || []).filter((a) => a.slug !== article.slug).map((a) => html`<li><a href="${a.path}">${a.question}</a></li>`)}</ul></section>`,
+<ul class="q-list">${(catalog.bySite.get(article.site) || []).filter((a) => a.slug !== article.slug).map((a) => html`<li data-ov-view="help:question:${a.path}"><a href="${a.path}">${a.question}</a><span class="q-views" data-ov-view-count></span></li>`)}</ul></section>`,
         });
     });
 
@@ -361,7 +361,7 @@ ${hits.length
                 ? html`<p class="sc-lede">${hits.length} article${hits.length === 1 ? '' : 's'} from the sites' own manifests, best match first.</p>
 <ol class="results">${hits.map((h) => html`<li><a href="${h.article.path}" data-ov-view="help:question:${h.article.path}">${markTerms(h.article.question, q)}</a>
 <p class="small muted">${markTerms(h.snippet, q)}</p>
-<p class="small"><a href="/sites/${h.article.site}">${h.article.siteName}</a></p></li>`)}</ol>`
+<p class="small"><a href="/sites/${h.article.site}">${h.article.siteName}</a><span class="q-views" data-ov-view-count="help:question:${h.article.path}"></span></p></li>`)}</ol>`
                 : raw(kit.empty({ icon: 'search', title: 'No article matches', text: `No article matches “${q}”. Try fewer or different words. If a site did not answer your question, open a ticket.`, action: { href: '/sites', label: 'Browse the sites', icon: 'grid' } }))}
 </section>` : ''}
 ${q ? html`<section class="sc-sec" aria-labelledby="h-net"><h2 id="h-net">From across OpenVibe</h2>
