@@ -68,7 +68,7 @@ async function makeRows(t) {
         try {
             const missing = await uncovered(d.db, {
                 tables: TABLES,
-                               exempt: {"account_data_events":"the ledger of requests itself: which export and deletion help applied","help_index_revisions":"owner is the search-index document's owner (type/id), not a person; the row holds a revision and hash"},
+                               exempt: {"account_data_events":"the ledger of requests itself: which export and deletion help applied","help_index_revisions":"owner is the search-index document's owner (type/id), not a person; the row holds a revision and hash","help_tickets.subject":"the ticket's title the person typed, not a person id; the row is keyed by requester, exported whole in tickets.json and deleted with it"},
             });
             assert.deepStrictEqual(missing, [], `a table with a person column is neither covered nor exempted: ${missing.join(', ')}`);
         } finally { await d.close(); }
