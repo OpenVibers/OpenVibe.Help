@@ -647,7 +647,7 @@ ${notice(html`<strong>Keep this link now: it is shown only this once.</strong> A
         if (!row) return noGuestTicket(req, res);
         const messages = await store.messages(s, row.id);
         return page(req, res, {
-            title: row.subject, crumbs: [{ label: 'Home', href: '/' }, { label: truncate(row.subject, 50) }],
+            title: row.subject, css: ['css/ticket.css'], crumbs: [{ label: 'Home', href: '/' }, { label: truncate(row.subject, 50) }],
             body: html`<h1>${row.subject}</h1>
 <p>${ticketBadge(row.state)} <span class="muted small">${row.site || 'not about one site'} · opened ${time(row.created_at)} · without an account</span></p>
 <ol class="conversation">${messages.map((m) => html`<li class="msg ${m.role}">
@@ -739,7 +739,7 @@ ${out.next ? html`<p><a href="/tickets?before=${out.next}">Older tickets</a></p>
         const whoLabel = (m) => (m.role === 'staff' ? 'OpenVibe support'
             : (m.author === requesterOf(req) ? 'You' : (m.author === row.requester ? 'The person who opened it' : m.author)));
         page(req, res, {
-            title: row.subject,
+            title: row.subject, css: ['css/ticket.css'],
             crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: truncate(row.subject, 50) }],
             body: html`<h1 class="ticket-title">${row.subject}</h1>
 <p>${ticketBadge(row.state)} <span class="muted small">${row.site ? html`about <a href="/sites/${row.site}">${row.site}</a>` : 'not about one site'} · opened ${time(row.created_at)}${isMine ? '' : html` · by ${identity}`}</span></p>

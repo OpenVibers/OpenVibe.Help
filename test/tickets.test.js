@@ -409,6 +409,12 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         assert.strictEqual(conversation.status, 200);
         assert.ok(conversation.text.includes('I press Go Live'), 'the description is not on the page');
         assert.ok(conversation.text.includes('Which browser version?'), 'the staff reply is not on the page');
+        // The conversation's styles ride with the ticket page, not with app.css, which the home page loads too
+        // (test/perf-budget.test.js holds the home page's CSS to its budget).
+        assert.ok(conversation.text.includes('/css/ticket.css?v='), 'the ticket page does not load its stylesheet');
+        assert.ok(!(await t.get('/')).text.includes('/css/ticket.css'), 'the home page loads the ticket stylesheet');
+        assert.match((await t.get('/css/ticket.css')).text, /\.ticket-title \{[^}]*overflow-wrap: anywhere/);
+        assert.ok(!/^\.(ticket-title|ticket-avatar|state-form|conversation|msg)\b/m.test((await t.get('/css/app.css')).text), 'app.css still carries the ticket page rules');
         assert.strictEqual((await t.get('/staff', { as: ada })).status, 200);
         assert.strictEqual((await t.get('/staff', { as: kim })).status, 403);
         assert.strictEqual((await t.get('/staff')).status, 401);

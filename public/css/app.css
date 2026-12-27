@@ -74,15 +74,7 @@ mark { background: var(--warning, #f59e0b); color: #10151f; border-radius: 3px; 
 
 .filters { display: flex; gap: 16px; flex-wrap: wrap; align-items: end; }
 .ticket-list li span { display: block; }
-.ticket-title { font-size: clamp(1.35rem, 4vw, 2rem); overflow-wrap: anywhere; }
-.ticket-avatar { width: 2rem; height: 2rem; border-radius: 50%; vertical-align: middle; object-fit: cover; }
-.state-form { display: flex; gap: 6px; margin: 12px 0; }
-.state-form .sc-btn { flex: 1; min-width: 0; padding-inline: 4px; }
-.conversation { display: flex; flex-direction: column; gap: 10px; }
-.msg { border-left: 3px solid var(--border-light, #2c3d5c); padding: 8px 12px; background: var(--bg-card, #131c2e); border-radius: 0 8px 8px 0; }
-.msg.staff { border-left-color: var(--accent, #3b82f6); }
-.msg-meta { margin: 0 0 4px; }
-.state-form label.radio { margin-right: 16px; }
+/* A ticket's own page (the conversation, staff's state buttons) is in css/ticket.css, loaded only there. */
 
 /* ── Home: popular questions and the site cards ── */
 .q-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
