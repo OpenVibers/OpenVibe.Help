@@ -19,12 +19,9 @@ const DEFAULT_STATE = 'open';
 const LIMITS = { subject: 160, body: 10000, pageUrl: 500, site: 120 };
 
 /**
- * Where a reply reaches the person: on the ticket's own page, never by email. Help has no mail path: a staff reply is a
- * row in help_messages and nothing is sent (STATUS.json notYet: "An email side to a ticket"). Every surface that
- * describes tickets says this one sentence, word for word (SEARCH-04): the ticket promise on the pages (and so the
- * home's Markdown twin), the API guide and llms.txt. When email replies ship, change it here and only here.
+ * Where a reply reaches the person. Every surface describing tickets uses this one sentence.
  */
-const REPLY_WHERE = 'Replies show on the ticket\'s page under Your tickets; they are not sent by email.';
+const REPLY_WHERE = 'Replies show on the ticket\'s page under Your tickets. If you are signed in, your OpenVibe notification settings decide whether you also get a bell, push or email alert. An anon who gave an address gets one email with the private link when staff answer.';
 
 const TICKET_ID = /^tkt_[0-9A-HJKMNP-TV-Z]{26}$/;
 

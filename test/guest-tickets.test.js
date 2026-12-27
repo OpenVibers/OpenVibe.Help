@@ -67,7 +67,7 @@ const fields = (form, extra = {}) => ({ form, subject: 'I will not sign in', mes
 
         // Staff: the same queue, marked guest, with the email given; staff answer as on any ticket.
         const queue = await t.get('/staff', { as: ada });
-        assert.match(queue.text, /badge[^>]*>guest<[\s\S]*?guest:gst_/);
+        assert.match(queue.text, /Anon <code>gst_/);
         const staffPage = await t.get(`/tickets/${id}`, { as: ada });
         assert.ok(staffPage.text.includes('me@example.org'));
         const api = (await t.get('/api/v1/staff/tickets?state=all', { as: ada })).json();
@@ -83,6 +83,20 @@ const fields = (form, extra = {}) => ({ form, subject: 'I will not sign in', mes
         assert.strictEqual(back.status, 303);
         const msgs = await store.messages(t.ctx.s, id);
         assert.deepStrictEqual(msgs.map((m) => m.role), ['person', 'staff', 'person']);
+    });
+
+    await check('a trap submission waits in Probably spam until staff releases it', async () => {
+        const subject = 'A question about the site settings';
+        const sent = await send(fields(await freshForm(), { subject, company: 'filled by bot' }));
+        assert.strictEqual(sent.status, 201);
+        const rows = await guestRows();
+        const held = rows.find((row) => row.subject === subject);
+        assert.ok(held?.probably_spam_at);
+        assert.ok(!(await t.get('/staff', { as: ada })).text.includes(subject));
+        assert.ok((await t.get('/staff?state=spam', { as: ada })).text.includes(subject));
+        const released = await t.get(`/tickets/${held.id}/release`, { as: ada, method: 'POST', headers: SAME });
+        assert.strictEqual(released.status, 303);
+        assert.ok((await t.get('/staff', { as: ada })).text.includes(subject));
     });
 
     await check('a wrong link opens nothing', async () => {

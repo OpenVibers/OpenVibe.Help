@@ -74,6 +74,7 @@ function load(env = process.env) {
         // instead of inventing a state of its own.
         networkUrl,
         networkInternalUrl: trim(env.OV_NETWORK_INTERNAL_URL || 'http://127.0.0.1:4000'),
+        aiInternalUrl: trim(env.OV_AI_INTERNAL_URL || 'http://127.0.0.1:4700'),
         statusUrl: trim(env.HELP_STATUS_URL || `${networkUrl}/status`),
         networkIssuer: trim(env.OV_NETWORK_ISSUER || networkUrl),
         // The audience this service's app, agent and service tokens carry.

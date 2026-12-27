@@ -25,13 +25,30 @@ const FORM = /^[A-Za-z0-9_-]{22}$/;
 const CONTACT = /^[^\s@<>"]{1,64}@[^\s@<>"]+\.[^\s@<>"]+$/;
 const SECRET = crypto.randomBytes(32);
 const HOUR_MS = 60 * 60 * 1000;
+const formsOpened = new Map();
 
 const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
 const isKey = (key) => KEY.test(String(key || ''));
 const isFormId = (form) => FORM.test(String(form || ''));
 const isGuest = (requester) => String(requester || '').startsWith('guest:');
-const newFormId = () => crypto.randomBytes(16).toString('base64url');
-const keyFor = (form) => crypto.createHmac('sha256', SECRET).update(String(form)).digest('base64url');
+const newFormId = () => {
+    const form = crypto.randomBytes(16).toString('base64url');
+    formsOpened.set(form, Date.now());
+    if (formsOpened.size > 2000) for (const [id, at] of formsOpened) if (at < Date.now() - HOUR_MS) formsOpened.delete(id);
+    return form;
+};
+const keyForHash = (hash, secret) => crypto.createHmac('sha256', secret).update(String(hash)).digest('base64url');
+const keyFor = (form, secret = SECRET) => keyForHash(sha(form), secret);
+
+/** Language-independent word boundaries; scripts written without spaces count by their letters. */
+function probablySpam(subject, body, form, now = Date.now()) {
+    const words = `${subject} ${body}`.match(/\p{L}{2,}/gu) || [];
+    const letters = `${subject}${body}`.match(/\p{L}/gu) || [];
+    const opened = formsOpened.get(form);
+    formsOpened.delete(form);
+    const tooFast = opened != null && now - opened < 1200;
+    return letters.length < 12 || (words.length < 3 && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]{4,}/u.test(`${subject}${body}`)) || (tooFast && words.length < 6);
+}
 
 /** An email the person chose to give: none is fine; one that is not an address is refused, not dropped. */
 function cleanContact(value) {
@@ -48,8 +65,8 @@ function cleanContact(value) {
  *   sent   this form was sent before and its link cannot be shown again (too late, restarted or stopped)
  *   full   every guest together is over the hour's number; nothing was saved
  */
-async function create(s, { form, site, subject, pageUrl, body, contact, perHour }) {
-    const key = keyFor(form);
+async function create(s, { form, site, subject, pageUrl, body, contact, perHour, trap = '', secret = SECRET }) {
+    const key = keyFor(form, secret);
     return s.tx(async () => {
         await store.lock(s, 'help_tickets:guest');
         const seen = await s.db.maybe('SELECT id, guest_key, guest_stopped_at, created_at FROM help_tickets WHERE guest_form = $1', [sha(form)]);
@@ -60,13 +77,17 @@ async function create(s, { form, site, subject, pageUrl, body, contact, perHour 
         const recent = await s.db.value('SELECT count(*) FROM help_tickets WHERE guest_form IS NOT NULL AND created_at >= $1',
             [new Date(s.now() - HOUR_MS).toISOString()]);
         if (Number(recent) >= perHour) return { status: 'full', row: null, key: null };
+        const contactHash = contact ? sha(contact.trim().toLowerCase()) : null;
+        const fromAddress = contactHash ? Number(await s.db.value('SELECT count(*) FROM help_tickets WHERE guest_contact_hash = $1 AND created_at >= $2',
+            [contactHash, new Date(s.now() - 24 * HOUR_MS).toISOString()])) : 0;
+        const spam = Boolean(trap) || fromAddress >= 3 || probablySpam(subject, body, form);
         const at = s.iso();
         const id = s.newId('tkt');
         const requester = `guest:${s.newId('gst')}`;
         await s.db.query(
-            `INSERT INTO help_tickets (id, requester, site, subject, state, page_url, guest_key, guest_form, guest_contact, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)`,
-            [id, requester, site || '', subject, DEFAULT_STATE, pageUrl || null, sha(key), sha(form), contact || null, at]);
+            `INSERT INTO help_tickets (id, requester, site, subject, state, page_url, guest_key, guest_form, guest_contact, guest_contact_hash, probably_spam_at, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)`,
+            [id, requester, site || '', subject, DEFAULT_STATE, pageUrl || null, sha(key), sha(form), contact || null, contactHash, spam ? at : null, at]);
         await s.db.query(
             'INSERT INTO help_messages (id, ticket_id, author, role, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
             [s.newId('msg'), id, requester, 'person', body, at]);
@@ -103,4 +124,4 @@ async function stop(s, key, ticketId) {
     });
 }
 
-module.exports = { create, open, reply, stop, cleanContact, isKey, isFormId, isGuest, newFormId };
+module.exports = { create, open, reply, stop, cleanContact, isKey, isFormId, isGuest, newFormId, keyForHash };

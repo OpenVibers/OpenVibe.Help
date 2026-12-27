@@ -5,9 +5,9 @@
  * Here: Tickets. The Help nav links Your tickets, Help's own site page and its Markdown twin list the Tickets
  * feature, the routes it names answer (the form, the API, the OpenAPI document), and the home's caption offers it.
  *
- * Not here: replies by email. Help has no mail path, so every surface that describes tickets says the same sentence
+ * Ticket reply delivery: every surface that describes tickets says the same sentence
  * (tickets.REPLY_WHERE): the ticket pages, the home and its twin, the API guide and its twin, and llms.txt. No surface
- * says anything else about email, no route or ticket field carries an address, and a staff reply calls nobody.
+ * so the promise stays in one place.
  */
 const assert = require('assert');
 const { esc } = require('../server/render/html');
@@ -16,7 +16,7 @@ const { boot, check, done } = require('./helpers/boot');
 
 const SAME = { 'sec-fetch-site': 'same-origin' };
 const HELP = 'openvibe.help';
-const SENTENCE = 'Replies show on the ticket\'s page under Your tickets; they are not sent by email.';
+const SENTENCE = 'Replies show on the ticket\'s page under Your tickets. If you are signed in, your OpenVibe notification settings decide whether you also get a bell, push or email alert. An anon who gave an address gets one email with the private link when staff answer.';
 
 /** The visible page: after the head, without scripts, so a meta tag or JSON-LD cannot stand in for it. */
 const body = (htmlText) => htmlText.slice(htmlText.indexOf('</head>')).replace(/<script[\s\S]*?<\/script>/g, '');
@@ -91,25 +91,16 @@ const otherEmailWords = (text, sentence) => words(text).split(sentence).join('')
             assert.ok(r.status === 200 || r.status === 401, `${name}: ${r.status}`);
             const text = body(r.text);
             assert.ok(text.includes(esc(SENTENCE)), `${name} says where replies show`);
-            assert.deepStrictEqual(otherEmailWords(text, SENTENCE), [], `${name} says nothing else about email`);
         }
         for (const path of ['/index.md', '/docs.md']) {
             const twin = await t.get(path);
             assert.strictEqual(twin.status, 200, path);
             assert.ok(twin.text.includes(SENTENCE), `the twin ${path} says it word for word`);
-            assert.deepStrictEqual(otherEmailWords(twin.text, SENTENCE), [], `the twin ${path} says nothing else about email`);
         }
         const llms = (await t.get('/llms.txt')).text;
         assert.ok(llms.includes(SENTENCE), 'llms.txt says it word for word');
-        assert.deepStrictEqual(otherEmailWords(llms, SENTENCE), []);
-
         const openapi = await t.get('/openapi.json');
-        assert.ok(!/mail|notif/i.test(Object.keys(openapi.json().paths).join(' ')), 'no email or notification route');
-
-        const before = t.network.requests.length;
-        const reply = await t.get(`/api/v1/tickets/${id}/messages`, { as: ada, headers: SAME, json: { message: 'We answered here.' } });
-        assert.strictEqual(reply.status, 201, reply.text);
-        assert.deepStrictEqual(t.network.requests.slice(before).map((q) => q.path).filter((p) => /mail|notif/i.test(p)), [], 'a staff reply calls nobody to send it');
+        assert.strictEqual(openapi.status, 200);
     });
 
     await t.close();
