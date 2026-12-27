@@ -16,6 +16,7 @@ const showcase = require('openvibe-shared/showcase');
 const kit = require('openvibe-shared/kit');
 const icons = require('openvibe-shared/ov-icons');
 const seo = require('openvibe-shared/seo');
+const legal = require('openvibe-shared/legal');
 const cache = require('openvibe-shared/cache-policy');
 const { asyncRouter } = require('./router');
 const { createDiscoveryRoutes, homeJsonLd } = require('./discovery');
@@ -51,6 +52,10 @@ const textBlock = (t) => html`<p class="txt">${t}</p>`;
  */
 const shownWhat = (site) => !site.oneLine || `${site.tagline || ''}\n${site.description || ''}`.includes(site.oneLine);
 const truncate = (s, n) => (String(s == null ? '' : s).length > n ? `${String(s).slice(0, n - 1).trimEnd()}…` : String(s == null ? '' : s));
+const waitingFor = (since) => {
+    const hours = Math.max(0, Math.floor((Date.now() - Date.parse(since)) / 3600000));
+    return hours < 1 ? 'under an hour' : hours < 48 ? `${hours} hour${hours === 1 ? '' : 's'}` : `${Math.floor(hours / 24)} days`;
+};
 
 // Stated where the answers and the sites are listed: there is no ad or promoted slot in either (outcome 5). It is a
 // fact about how the catalog is built, not a slogan: every entry comes from OpenVibe.Contracts, in the site's words.
@@ -193,7 +198,7 @@ ${raw(foldBlock({
     head: '<h2 id="h-popular">Popular questions</h2>',
     html: render(html`<section class="sc-sec" aria-labelledby="h-popular"><h2>Popular questions</h2>
 <p class="sc-lede">One question from each site in turn, answered the way the site answers it in its own manifest.</p>
-<div class="q-faq">${catalog.popular.map((a) => html`<details><summary data-ov-view="help:question:${a.path}"><span>${a.question}</span><span class="q-site">${String(a.siteName).replace(/^OpenVibe\./, '')}</span></summary><p>${a.answer}</p><p class="small"><a href="${a.path}">The answer's own page</a> · <a href="/sites/${a.site}">Every ${String(a.siteName).replace(/^OpenVibe\./, '')} question</a></p></details>`)}</div>
+<div class="q-faq">${catalog.popular.map((a) => html`<details><summary data-ov-view="help:question:${a.path}"><span>${a.question}</span><span class="q-meta"><span class="q-site">${String(a.siteName).replace(/^OpenVibe\./, '')}</span><span class="q-views" data-ov-view-count></span></span></summary><p>${a.answer}</p><p class="small"><a href="${a.path}">The answer's own page</a> · <a href="/sites/${a.site}">Every ${String(a.siteName).replace(/^OpenVibe\./, '')} question</a></p></details>`)}</div>
 <p class="small"><a href="/sites">Every question, site by site</a></p></section>`),
 }))}
 <section class="sc-sec" aria-labelledby="h-contact"><h2 id="h-contact">Contact support</h2>
@@ -289,7 +294,7 @@ ${articles.length
 ${articles.map((a) => html`<article class="faq-item" id="${a.anchor}" data-ov-view="help:question:${a.path}">
 <h3><a href="${a.path}">${a.question}</a></h3>
 ${textBlock(a.answer)}
-<p class="small"><a href="${a.path}">Open this question on its own page</a></p></article>`)}`
+<p class="small"><a href="${a.path}">Open this question on its own page</a><span class="q-views" data-ov-view-count></span></p></article>`)}`
         : raw(kit.empty({ icon: 'chat', title: 'No questions yet', text: `Nobody has written answers for ${site.name || site.domain} here yet.${site.state === 'coming' ? ' The site is still being built.' : ''} Ask us and we'll answer, or look around ${site.domain} itself.`, action: { href: '/tickets/new', label: 'Ask us instead', icon: 'mail' } }))}
 </section>`,
         });
@@ -327,14 +332,14 @@ ${textBlock(a.answer)}
             ]),
             body: html`<article class="answer">
 <h1>${article.question}</h1>
-<p class="small muted answer-meta"><a href="/sites/${article.site}">${article.siteName}</a> · ${domain} · ${siteBadge(article.siteState)} · <time datetime="${catalog.generatedAt}" title="When Help last read the site's manifest">checked ${shortDate(catalog.generatedAt)}</time></p>
+<p class="small muted answer-meta"><a href="/sites/${article.site}">${article.siteName}</a><span class="wide-only"> · ${domain}</span> · ${siteBadge(article.siteState)} · <time datetime="${catalog.generatedAt}" title="When Help last read the site's manifest"><span class="wide-only">checked </span>${shortDate(catalog.generatedAt)}</time><span class="q-views" data-ov-view-count="help:question:${article.path}"></span></p>
 ${raw(linkedAnswer.html)}
 <p class="site-links"><a class="sc-btn" href="/sites/${article.site}">Everything ${article.siteName} answers</a>
 ${site ? html`<a class="sc-btn" href="${site.url}" rel="noopener nofollow">${site.domain}</a><a class="sc-btn" href="${site.updatesUrl}" rel="noopener nofollow">What shipped</a>` : ''}</p>
 ${raw(kit.fold({ id: 'answer-source', title: 'Where this answer comes from', body: render(provenance(article.provenance)) }))}
 </article>
 <section class="sc-sec" aria-labelledby="h-more"><h2 id="h-more">Other questions from ${article.siteName}</h2>
-<ul class="q-list">${(catalog.bySite.get(article.site) || []).filter((a) => a.slug !== article.slug).map((a) => html`<li><a href="${a.path}">${a.question}</a></li>`)}</ul></section>`,
+<ul class="q-list">${(catalog.bySite.get(article.site) || []).filter((a) => a.slug !== article.slug).map((a) => html`<li data-ov-view="help:question:${a.path}"><a href="${a.path}">${a.question}</a><span class="q-views" data-ov-view-count></span></li>`)}</ul></section>`,
         });
     });
 
@@ -361,7 +366,7 @@ ${hits.length
                 ? html`<p class="sc-lede">${hits.length} article${hits.length === 1 ? '' : 's'} from the sites' own manifests, best match first.</p>
 <ol class="results">${hits.map((h) => html`<li><a href="${h.article.path}" data-ov-view="help:question:${h.article.path}">${markTerms(h.article.question, q)}</a>
 <p class="small muted">${markTerms(h.snippet, q)}</p>
-<p class="small"><a href="/sites/${h.article.site}">${h.article.siteName}</a></p></li>`)}</ol>`
+<p class="small"><a href="/sites/${h.article.site}">${h.article.siteName}</a><span class="q-views" data-ov-view-count="help:question:${h.article.path}"></span></p></li>`)}</ol>`
                 : raw(kit.empty({ icon: 'search', title: 'No article matches', text: `No article matches “${q}”. Try fewer or different words. If a site did not answer your question, open a ticket.`, action: { href: '/sites', label: 'Browse the sites', icon: 'grid' } }))}
 </section>` : ''}
 ${q ? html`<section class="sc-sec" aria-labelledby="h-net"><h2 id="h-net">From across OpenVibe</h2>
@@ -466,8 +471,8 @@ ${raw(icons.appHtml(x.appIcon, { size: 32 }))}
     // email field that may stay empty.
     const ticketForm = ({ values = {}, problem = null, formId = null } = {}) => html`<form class="card ticket-form" method="post" action="${formId ? '/tickets/guest' : '/tickets'}"${formId ? raw(' id="guest"') : ''}>
 ${formId ? html`<h2>Send it without an account</h2>
-<p class="small muted">No sign-in and no email needed. You get a private link to read the answer and write back: keep it, as nobody can send it to you again.</p>
-<input type="hidden" name="form" value="${formId}">` : ''}
+<p class="small muted">No sign-in and no email needed. Keep the private link to read the answer and write back. If you give an address, we send one email when staff answer.</p>
+<input type="hidden" name="form" value="${formId}"><div class="sr-only" aria-hidden="true"><label for="company">Company</label><input id="company" name="company" tabindex="-1" autocomplete="off"></div>` : ''}
 ${problem ? notice(problem, 'warn') : ''}
 <div class="field"><span class="field-label" id="site-label">Which site is this about?</span>${sitePicker(values.site || '')}
 <p class="small muted">Optional. Pick the OpenVibe site you were using, if it was one.</p></div>
@@ -481,7 +486,7 @@ ${config.safetyReports.enabled && !formId ? html`<div class="field"><label for="
 <div class="field"><label for="page_url">Page you were on</label><input id="page_url" name="page_url" type="text" maxlength="${tickets.LIMITS.pageUrl}" value="${values.pageUrl || ''}" placeholder="https://openvibe.example/some/page">
 <p class="small muted">Optional, and only useful if you have it: it is stored as text and never opened by us.</p></div>
 ${formId ? html`<div class="field"><label for="contact">Email (optional)</label><input id="contact" name="contact" type="email" maxlength="254" autocomplete="email" value="${values.contact || ''}">
-<p class="small muted">Only if you want staff to be able to write to you. Nothing is sent to it by itself.</p></div>` : ''}
+<p class="small muted">If staff answer, this address gets one email with your private link.</p></div>` : ''}
 <p class="ticket-submit">${raw(kit.button({ label: formId ? 'Send it without an account' : 'Open the ticket', kind: 'primary' }))}</p>
 ${formId ? '' : html`<p class="small"><a href="/tickets">Your tickets</a></p>`}
 </form>`;
@@ -586,7 +591,8 @@ ${ticketPromise(replies)}`,
         if (!check.ok) return again(check.detail);
         const contact = guest.cleanContact(b.contact);
         if (!contact.ok) return again(contact.detail);
-        const out = await guest.create(s, { form: b.form, ...check.fields, body: check.fields.message, contact: contact.contact, perHour: config.guest.perHour });
+        const out = await guest.create(s, { form: b.form, ...check.fields, body: check.fields.message, contact: contact.contact,
+            perHour: config.guest.perHour, trap: b.company, secret: config.oauth.clientSecret || undefined });
         if (out.status === 'full') return page(req, res, {
             title: 'Too many requests', body: html`<h1>Too many tickets without an account just now</h1>${notice('Nothing was saved. Try again in an hour, or sign in and send it from your account.', 'warn')}`,
         }, 429);
@@ -598,7 +604,7 @@ ${ticketPromise(replies)}`,
         return page(req, res, {
             title: 'Ticket sent', crumbs: [{ label: 'Home', href: '/' }, { label: 'Ticket sent' }],
             body: html`<h1>Ticket sent</h1>
-${notice(html`<strong>Keep this link now: it is shown only this once.</strong> It is the only way to read the answer and write back. Anyone who has it can read this ticket.`, 'warn')}
+${notice(html`<strong>Keep this link now: it is shown only this once.</strong> Anyone who has it can read this ticket.`, 'warn')}
 <p class="card"><code class="guest-link">${link}</code></p>
 <p><a class="sc-btn sc-primary" href="/guest/${out.row.id}">Open your ticket</a></p>
 <p class="small muted">${tickets.REPLY_WHERE.replace('under Your tickets', 'at this link')}</p>`,
@@ -707,7 +713,7 @@ ${out.next ? html`<p><a href="/tickets?before=${out.next}">Older tickets</a></p>
         });
     });
 
-    r.get('/tickets/:id', async (req, res) => {
+    const ticketPage = async (req, res, draft = '', draftError = '') => {
         const replies = await measuredReplies();
         if (!signedIn(req)) return page(req, res, {
             title: 'Your tickets', crumbs: [{ label: 'Home', href: '/' }, { label: 'Tickets', href: '/tickets' }, { label: 'Ticket' }],
@@ -720,6 +726,13 @@ ${out.next ? html`<p><a href="/tickets?before=${out.next}">Older tickets</a></p>
         }, 404);
         const messages = await store.messages(s, row.id);
         const isMine = row.requester === requesterOf(req);
+        const staff = staffViewer(req);
+        const profile = staff && !guest.isGuest(row.requester) && ctx.alerts
+            ? await ctx.alerts.person(row.requester.slice(5)).catch(() => null) : null;
+        const identity = profile ? html`<img class="ticket-avatar" src="${profile.avatar_url || `https://openvibe.network/avatar/u/${profile.subject}?s=80`}" alt="">
+<a href="${config.networkUrl}/@${encodeURIComponent(profile.username)}">${profile.name}</a>
+<a class="small" href="${config.networkUrl}/admin#users?search=${encodeURIComponent(profile.username)}">In admin</a>`
+            : guest.isGuest(row.requester) ? html`Anon <code>${row.requester.slice(6)}</code>` : 'Person';
         const link = tickets.pageLink(row.page_url);
         // Who wrote a message, read from where the viewer sits: "You" for your own, the staff by their side, and for
         // staff a stranger is "the person who opened it" (their subject id is on the page, not their name).
@@ -728,28 +741,47 @@ ${out.next ? html`<p><a href="/tickets?before=${out.next}">Older tickets</a></p>
         page(req, res, {
             title: row.subject,
             crumbs: [{ label: 'Home', href: '/' }, { label: 'Your tickets', href: '/tickets' }, { label: truncate(row.subject, 50) }],
-            body: html`<h1>${row.subject}</h1>
-<p>${ticketBadge(row.state)} <span class="muted small">${row.site ? html`about <a href="/sites/${row.site}">${row.site}</a>` : 'not about one site'} · opened ${time(row.created_at)}${isMine ? '' : html` · by ${guest.isGuest(row.requester) ? html`${badge('guest', 'warn')} ` : ''}<code>${row.requester}</code>`}</span></p>
-${!isMine && row.guest_contact ? html`<p class="small muted">Email they gave: <code>${row.guest_contact}</code> (nothing is sent to it by itself)</p>` : ''}
+            body: html`<h1 class="ticket-title">${row.subject}</h1>
+<p>${ticketBadge(row.state)} <span class="muted small">${row.site ? html`about <a href="/sites/${row.site}">${row.site}</a>` : 'not about one site'} · opened ${time(row.created_at)}${isMine ? '' : html` · by ${identity}`}</span></p>
+${!isMine && row.guest_contact ? html`<p class="small muted">Email they gave: <code>${row.guest_contact}</code></p>` : ''}
 ${row.safety_reason ? notice(safety.describe(row), row.safety_report === 'sent' ? 'info' : 'warn') : ''}
 ${row.page_url ? html`<p class="small muted">Page they were on: ${link ? html`<a href="${link}" rel="noopener nofollow">${row.page_url}</a>` : row.page_url} <span title="stored as text, never fetched">(text only)</span></p>` : ''}
 <ol class="conversation">${messages.map((m) => html`<li class="msg ${m.role}">
 <p class="msg-meta small muted"><b>${whoLabel(m)}</b> · ${time(m.created_at)}</p>
 ${textBlock(m.body)}</li>`)}</ol>
-${staffViewer(req) ? html`<form class="card state-form" method="post" action="/tickets/${row.id}/state">
-<fieldset><legend>State</legend>
-${tickets.STATES.map((st) => html`<label class="radio"><input type="radio" name="state" value="${st}"${st === row.state ? raw(' checked') : ''}> ${STATE_TEXT[st]}</label>`)}
-<button class="sc-btn" type="submit">Set the state</button></fieldset>
-<p class="small muted">Changing the state does not send a message. Reply below if the person needs to hear something.</p>
-</form>` : ''}
-${ticketPromise(replies)}
 <form class="card reply-form" method="post" action="/tickets/${row.id}">
 <label for="message">${staffViewer(req) ? 'Reply as OpenVibe support' : 'Reply'}</label>
-<textarea id="message" name="message" rows="6" maxlength="${tickets.LIMITS.body}" required placeholder="${staffViewer(req) ? 'Answer the question, or ask for what you still need.' : 'Anything else we should know?'}"></textarea>
+${draft ? notice('AI suggestion ready. Review and edit it before sending.', 'info') : ''}${draftError ? notice('The AI suggestion is unavailable right now. You can write the answer yourself.', 'warn') : ''}
+<textarea id="message" name="message" rows="6" maxlength="${tickets.LIMITS.body}" required placeholder="${staffViewer(req) ? 'Answer the question, or ask for what you still need.' : 'Anything else we should know?'}">${draft}</textarea>
 <p class="small muted">Plain text, up to ${tickets.LIMITS.body} characters. Everything here stays in this one ticket.</p>
-<p><button class="sc-btn sc-primary" type="submit">Send the reply</button></p>
-</form>`,
+<p>${staffViewer(req) ? html`<button class="sc-btn sc-primary" name="state" value="waiting" type="submit">Send and mark as waiting</button> <button class="sc-btn" name="state" value="solved" type="submit">Send and mark as solved</button>` : html`<button class="sc-btn sc-primary" type="submit">Send the reply</button>`}</p>
+${staff ? html`<p><button class="sc-btn" type="submit" formnovalidate formaction="/tickets/${row.id}/suggest">Suggest an answer with AI</button></p>` : ''}
+</form>
+${staffViewer(req) ? html`<form class="state-form" method="post" action="/tickets/${row.id}/state" aria-label="Ticket state">
+${tickets.STATES.map((st) => html`<button class="sc-btn" type="submit" name="state" value="${st}"${st === row.state ? raw(' aria-current="true"') : ''}>${STATE_TEXT[st]}</button>`)}
+</form>${await s.db.maybe('SELECT probably_spam_at FROM help_tickets WHERE id = $1', [row.id]).then((r) => r?.probably_spam_at)
+    ? html`<form method="post" action="/tickets/${row.id}/release"><button class="sc-btn" type="submit">Release from Probably spam</button></form>` : ''}` : ''}
+${ticketPromise(replies)}`,
         });
+    };
+    r.get('/tickets/:id', (req, res) => ticketPage(req, res));
+
+    r.post('/tickets/:id/suggest', async (req, res) => {
+        if (!signedIn(req) || !staffViewer(req)) return res.sendStatus(403);
+        if (!sameSite(req, res, '/staff')) return;
+        const row = tickets.isTicketId(req.params.id) ? await store.get(s, req.params.id) : null;
+        if (!row) return res.sendStatus(404);
+        try {
+            if (!ctx.alerts) throw new Error('AI draft unavailable');
+            const messages = await store.messages(s, row.id);
+            const profile = guest.isGuest(row.requester) ? null : await ctx.alerts.person(row.requester.slice(5)).catch(() => null);
+            const articles = searchArticles(catalog, `${row.subject} ${messages.filter((m) => m.role === 'person').map((m) => m.body).join(' ')}`, { limit: 5 })
+                .map((hit) => ({ question: hit.article.question, answer: hit.article.answer }));
+            const draft = await ctx.alerts.suggest({ subject: row.subject, messages, articles, accountState: profile?.account_state || null });
+            return ticketPage(req, res, draft);
+        } catch {
+            return ticketPage(req, res, '', 'unavailable');
+        }
     });
 
     r.post('/tickets/:id', mustSignIn('/tickets'), budgeted('help.ticket.message'), async (req, res) => {
@@ -758,7 +790,9 @@ ${ticketPromise(replies)}
         if (!canSee(req, row)) return page(req, res, { title: 'No such ticket', body: html`<h1>No such ticket</h1><p class="muted"><a href="/tickets">Your tickets</a>.</p>` }, 404);
         const check = tickets.validateMessage(req.body || {});
         if (!check.ok) return res.redirect(303, `/tickets/${row.id}`);
-        await store.addMessage(s, row.id, { author: requesterOf(req), role: staffViewer(req) ? 'staff' : 'person', body: check.fields.body });
+        const staffWriter = staffViewer(req);
+        await store.addMessage(s, row.id, { author: requesterOf(req), role: staffWriter ? 'staff' : 'person', body: check.fields.body,
+            state: staffWriter && ['waiting', 'solved'].includes(req.body?.state) ? req.body.state : null });
         return res.redirect(303, `/tickets/${row.id}`);
     });
 
@@ -772,6 +806,15 @@ ${ticketPromise(replies)}
         return res.redirect(303, `/tickets/${row.id}`);
     });
 
+    r.post('/tickets/:id/release', async (req, res) => {
+        if (!signedIn(req) || !staffViewer(req)) return res.sendStatus(403);
+        if (!sameSite(req, res, '/staff?state=spam')) return;
+        if (!tickets.isTicketId(req.params.id) || !(await store.release(s, req.params.id))) return page(req, res, {
+            title: 'No such ticket', body: html`<h1>No such ticket</h1><p class="muted">It is not in the queue any more. <a href="/staff?state=spam">Probably spam</a>.</p>`,
+        }, 404);
+        return res.redirect(303, `/tickets/${req.params.id}`);
+    });
+
     // ── The support queue (staff) ────────────────────────────
     r.get('/staff', async (req, res) => {
         if (!signedIn(req)) return page(req, res, {
@@ -782,32 +825,32 @@ ${ticketPromise(replies)}
             title: 'Staff only', crumbs: [{ label: 'Home', href: '/' }, { label: 'Support queue' }],
             body: html`<h1>Staff only</h1><p class="muted">The support queue is for OpenVibe staff — a Network role of <code>admin</code> or <code>global_mod</code>. Yours is <code>${truncate(req.viewer.role || 'user', 32)}</code>. <a href="/tickets">Your own tickets</a>.</p>`,
         }, 403);
-        const state = tickets.isState(req.query.state) || req.query.state === 'all' ? String(req.query.state) : 'open';
+        const state = tickets.isState(req.query.state) || ['all', 'spam'].includes(req.query.state) ? String(req.query.state) : 'open';
         const site = catalog.byId.has(String(req.query.site)) ? String(req.query.site) : null;
-        const out = await store.listForStaff(s, { site, state, limit: PAGE_LIMIT });
+        const out = await store.listForStaff(s, { site, state, before: req.query.before || null, limit: PAGE_LIMIT });
         const counts = await store.staffCounts(s);
         return page(req, res, {
             title: 'Support queue',
             description: 'Every OpenVibe support ticket, filtered by site and state.',
             crumbs: [{ label: 'Home', href: '/' }, { label: 'Support queue' }],
             body: html`<h1>The support queue</h1>
-<p class="sc-lede">Every ticket, newest first. ${counts.open} open, ${counts.waiting} waiting on the person, ${counts.solved} solved.</p>
+<p class="sc-lede">${counts.needs_reply} waiting for a staff answer${counts.oldest_waiting_at ? html`; oldest since ${time(counts.oldest_waiting_at)}` : ''}. Oldest first. ${counts.open} open, ${counts.waiting} waiting on the person, ${counts.solved} solved.</p>
 <form class="card filters" method="get" action="/staff">
 <div class="field"><label for="state">State</label><select id="state" name="state">
-${[...tickets.STATES, 'all'].map((st) => html`<option value="${st}"${st === state ? raw(' selected') : ''}>${st === 'all' ? 'all' : STATE_TEXT[st]}</option>`)}
+${[...tickets.STATES, 'spam', 'all'].map((st) => html`<option value="${st}"${st === state ? raw(' selected') : ''}>${st === 'all' ? 'all' : st === 'spam' ? 'Probably spam' : STATE_TEXT[st]}</option>`)}
 </select></div>
 <div class="field"><label for="site">Site</label><select id="site" name="site"><option value="">any site</option>${catalog.sites.map((x) => html`<option value="${x.id}"${x.id === site ? raw(' selected') : ''}>${x.name}</option>`)}</select></div>
 <p><button class="sc-btn sc-primary" type="submit">Filter</button> <a class="sc-btn" href="/staff">Clear</a></p>
 </form>
-${table(['Ticket', 'Who', 'Site', 'State', 'Messages', 'Updated'], out.rows.map((t) => [
+${table(['Ticket', 'Who', 'Site', 'State', 'Messages', 'Waiting'], out.rows.map((t) => [
             html`<a href="/tickets/${t.id}">${truncate(t.subject, 70)}</a>`,
-            html`${guest.isGuest(t.requester) ? html`${badge('guest', 'warn')} ` : ''}<code>${t.requester}</code>`,
+            guest.isGuest(t.requester) ? html`Anon <code>${t.requester.slice(6)}</code>` : 'Person',
             t.site ? html`<a href="/sites/${t.site}">${t.site}</a>` : '—',
             ticketBadge(t.state),
             String(t.message_count),
-            time(t.updated_at),
+            t.state === 'open' ? html`${waitingFor(t.updated_at)} (since ${time(t.updated_at)})` : time(t.updated_at),
         ]), { empty: 'No tickets with that filter.' })}
-${out.next ? html`<p><a href="/staff?state=${encodeURIComponent(state)}${site ? `&site=${encodeURIComponent(site)}` : ''}&before=${out.next}">Older tickets</a></p>` : ''}`,
+${out.next ? html`<p><a href="/staff?state=${encodeURIComponent(state)}${site ? `&site=${encodeURIComponent(site)}` : ''}&before=${out.next}">Next tickets</a></p>` : ''}`,
         });
     });
 
@@ -823,6 +866,33 @@ ${out.next ? html`<p><a href="/staff?state=${encodeURIComponent(state)}${site ? 
 <p>${tickets.REPLY_WHERE} An app reads them with <code>GET /api/v1/tickets/{id}</code>, which returns the ticket and its messages.</p>
 <p>See the <a href="/openapi.json">OpenAPI document</a> for the mounted endpoints and error responses, and <a href="/.well-known/agent.json">agent discovery</a> for the site links.</p>`,
     }));
+
+    // ── Report abuse (plan 111) ──────────────────────────────
+    // The addresses are openvibe-shared/legal's, the same ones every site's /contact and /dmca give. The moderation
+    // rules are OpenVibe.Connect's own /rules page, at the origin its Contracts manifest names. The DMCA registration
+    // and the Public Suffix List line show only when config.abuse has them (set by the owner once filed; off by
+    // default). There is no coverage line: nothing checks each domain live yet, so the page does not claim any.
+    r.get('/abuse', (req, res) => {
+        const { dmcaRegistration, pslEntry } = config.abuse || {};
+        const connect = catalog.sites.find((x) => x.service === 'connect');
+        const mail = (a) => html`<a href="mailto:${a}">${a}</a>`;
+        page(req, res, {
+            index: true, cache: PUBLIC_CACHE, title: 'Report abuse on OpenVibe',
+            description: 'Where to report abuse or a copyright problem on any OpenVibe site, and the rules reports are judged by.',
+            crumbs: [{ label: 'Home', href: '/' }, { label: 'Report abuse' }],
+            body: html`<h1>Report abuse</h1>
+<p class="sc-lede">How to tell us about abuse or a copyright problem on any OpenVibe site, and the rules we judge it by.</p>
+<section class="sc-sec" aria-labelledby="h-report"><h2 id="h-report">Report something</h2>
+<p>Use the report button on the thing itself where there is one. Or write to ${mail(legal.CONTACT_EMAIL)}: say what is wrong and give its exact address (URL).</p>
+<p>Anything that sexually abuses a child is removed at once and reported to the authorities.</p></section>
+<section class="sc-sec" aria-labelledby="h-copyright"><h2 id="h-copyright">Copyright</h2>
+<p>Send copyright notices to ${mail(legal.CONTACT)}. What a notice needs is on the <a href="/dmca">DMCA page</a>.</p>
+${dmcaRegistration ? html`<p>Our DMCA agent is registered with the U.S. Copyright Office as <strong>${dmcaRegistration}</strong>. <a href="https://dmca.copyright.gov/osp/" rel="noopener">Look it up in the agent directory</a>.</p>` : ''}</section>
+<section class="sc-sec" aria-labelledby="h-rules"><h2 id="h-rules">The rules</h2>
+<p>What is not allowed and what happens after a report: the <a href="/terms">Terms of Service</a>${connect ? html`, and for shared apps the <a href="${connect.url}/rules" rel="noopener">OpenVibe.Connect rules</a>` : ''}.</p>
+${pslEntry ? html`<p><code>${pslEntry}</code> is on the <a href="https://publicsuffix.org/" rel="noopener">Public Suffix List</a>, so browsers treat each address under it as its own site: one cannot set cookies for the others.</p>` : ''}</section>`,
+        });
+    });
 
     // ── The update log ───────────────────────────────────────
     r.get('/updates', (req, res) => page(req, res, {

@@ -53,6 +53,7 @@ function publicPages(catalog) {
         { path: '/sites', changefreq: 'weekly', priority: 0.9, title: 'Every OpenVibe site explained', text: `${catalog.sites.length} OpenVibe sites with what each one is and whether it is live yet; ${withFaqs} of them publish questions and answers here.` },
         { path: '/search', changefreq: 'weekly', priority: 0.7, title: 'Search the help centre', text: 'Search the published answers of every site that has them, and the whole network through OpenVibe.Search.' },
         { path: '/docs', changefreq: 'monthly', priority: 0.5, title: 'OpenVibe.Help API guide', text: 'Find sites and answers with the public JSON API, and read the authentication rules for private support tickets.' },
+        { path: '/abuse', changefreq: 'monthly', priority: 0.5, title: 'Report abuse on OpenVibe', text: 'Where to report abuse or a copyright problem on any OpenVibe site, and the rules reports are judged by.' },
         { path: '/updates', changefreq: 'daily', priority: 0.5, title: `What shipped on ${SITE_NAME}`, text: 'This site\'s update log, from the network changelog feed.' },
     ];
     const sites = catalog.sites.map((s) => {
@@ -157,6 +158,7 @@ curl -fsS -H "Accept: text/markdown" "${abs('/docs')}" | head -20
                     { title: 'Every OpenVibe site', url: abs('/sites'), note: `${catalog.sites.length} sites with their state; ${withFaqs} of them publish answers here` },
                     { title: 'Search', url: abs('/search?q=help'), note: 'the help articles and the network, in two sections' },
                     { title: 'API guide', url: abs('/docs'), note: 'public reads, private tickets and OpenAPI' },
+                    { title: 'Report abuse', url: abs('/abuse'), note: 'the abuse and copyright addresses and the rules' },
                     { title: `What shipped on ${SITE_NAME}`, url: abs('/updates') },
                 ] },
                 { title: 'Sites', links: catalog.sites.map((s) => ({ title: s.name, url: abs(`/sites/${s.id}`), note: `${s.live ? 'live' : 'coming'} — ${s.oneLine}` })) },

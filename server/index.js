@@ -45,11 +45,12 @@ async function start() {
     ctx.telemetryTick.unref();
     ctx.keys.client.start();
     ctx.searchIndex.start();
+    if (!process.env.HELP_DRILL && ctx.alerts) ctx.alerts.start();
 
     // Subscribe to the two ADR-033 topics at OpenVibe.Events (idempotent; off without HELP_EVENTS_URL and
     // HELP_EVENTS_SECRET). The consumer itself is mounted in server/app.js.
     const subscriptions = require('./events-consumer').startSubscriptions({ config, port: config.port, secret: config.events.secrets[0] || '' });
-    const extra = [() => { if (subscriptions) subscriptions.stop(); }];
+    const extra = [() => { if (subscriptions) subscriptions.stop(); if (ctx.alerts) ctx.alerts.stop(); }];
     createLifecycle({ server, ctx, extra });
     return { server, ctx };
 }

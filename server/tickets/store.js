@@ -69,17 +69,21 @@ async function listForRequester(s, requester, { limit = 20, before = null } = {}
     return { rows: page, next: rows.length > n ? page[page.length - 1].id : null };
 }
 
-/** Staff: every ticket, optionally one site and/or one state, newest first (state 'all' means no filter). */
+/** Staff: oldest tickets first, so a waiting person is never buried by new work. */
 async function listForStaff(s, { site = null, state = null, limit = 20, before = null } = {}) {
     const n = clampLimit(limit);
     const where = [];
     const args = [];
     if (site) { args.push(site); where.push(`site = $${args.length}`); }
-    if (state && state !== 'all') { args.push(state); where.push(`state = $${args.length}`); }
-    if (before) { args.push(before); where.push(`id < $${args.length}`); }
+    if (state === 'spam') where.push('probably_spam_at IS NOT NULL');
+    else {
+        where.push('probably_spam_at IS NULL');
+        if (state && state !== 'all') { args.push(state); where.push(`state = $${args.length}`); }
+    }
+    if (before) { args.push(before); where.push(`id > $${args.length}`); }
     const rows = await s.db.many(
         `SELECT ${COLS}, (SELECT count(*) FROM help_messages m WHERE m.ticket_id = help_tickets.id) AS message_count
-         FROM help_tickets ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id DESC LIMIT $${args.length + 1}`,
+         FROM help_tickets ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY id ASC LIMIT $${args.length + 1}`,
         [...args, n + 1]);
     const page = rows.slice(0, n);
     return { rows: page, next: rows.length > n ? page[page.length - 1].id : null };
@@ -87,9 +91,15 @@ async function listForStaff(s, { site = null, state = null, limit = 20, before =
 
 /** What staff are looking at: how many tickets are open, waiting or solved per state (and in total). */
 async function staffCounts(s) {
-    const rows = await s.db.many('SELECT state, count(*) AS n FROM help_tickets GROUP BY state');
-    const out = { open: 0, waiting: 0, solved: 0, all: 0 };
+    const rows = await s.db.many('SELECT state, count(*) AS n FROM help_tickets WHERE probably_spam_at IS NULL GROUP BY state');
+    const out = { open: 0, waiting: 0, solved: 0, all: 0, spam: 0, needs_reply: 0, oldest_waiting_at: null };
     for (const r of rows) { out[r.state] = Number(r.n); out.all += Number(r.n); }
+    const pending = await s.db.maybe(`SELECT count(*) AS n, min(t.updated_at) AS oldest
+        FROM help_tickets t WHERE t.state = 'open' AND t.probably_spam_at IS NULL AND
+        (SELECT m.role FROM help_messages m WHERE m.ticket_id = t.id ORDER BY m.id DESC LIMIT 1) = 'person'`);
+    out.needs_reply = Number(pending?.n || 0);
+    out.oldest_waiting_at = pending?.oldest || null;
+    out.spam = Number(await s.db.value('SELECT count(*) FROM help_tickets WHERE probably_spam_at IS NOT NULL'));
     return out;
 }
 
@@ -123,10 +133,10 @@ async function replyStats(s, { sample = 200 } = {}) {
 const messages = (s, ticketId) => s.db.many('SELECT id, author, role, body, created_at FROM help_messages WHERE ticket_id = $1 ORDER BY id', [String(ticketId)]);
 
 /** Append a reply and move updated_at. `role` is person or staff, decided by the caller's session. */
-async function addMessage(s, ticketId, { author, role, body }) {
+async function addMessage(s, ticketId, { author, role, body, state = null }) {
     return s.tx(async () => {
         await lockMessages(s, ticketId);
-        return append(s, ticketId, { author, role, body });
+        return append(s, ticketId, { author, role, body, state });
     });
 }
 
@@ -134,7 +144,7 @@ async function addMessage(s, ticketId, { author, role, body }) {
 const lockMessages = (s, ticketId) => lock(s, `help_messages:${ticketId}`);
 
 /** Inside a transaction that holds lockMessages: save the reply (once) and move updated_at. */
-async function append(s, ticketId, { author, role, body }) {
+async function append(s, ticketId, { author, role, body, state = null }) {
     // The same reply from the same person a moment ago is the one already saved (a double click on Send).
     const last = await s.db.maybe('SELECT author, body, created_at FROM help_messages WHERE ticket_id = $1 ORDER BY id DESC LIMIT 1', [ticketId]);
     if (last && last.author === author && last.body === body && last.created_at >= since(s)) return get(s, ticketId);
@@ -142,7 +152,8 @@ async function append(s, ticketId, { author, role, body }) {
     await s.db.query(
         'INSERT INTO help_messages (id, ticket_id, author, role, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
         [s.newId('msg'), ticketId, author, role, body, at]);
-    await s.db.query('UPDATE help_tickets SET updated_at = $2 WHERE id = $1', [ticketId, at]);
+    await s.db.query('UPDATE help_tickets SET updated_at = $2, state = $3 WHERE id = $1',
+        [ticketId, at, role === 'person' ? 'open' : (state || 'waiting')]);
     return get(s, ticketId);
 }
 
@@ -153,4 +164,27 @@ async function setState(s, ticketId, state) {
     return get(s, ticketId);
 }
 
-module.exports = { create, get, listForRequester, listForStaff, staffCounts, replyStats, messages, addMessage, setState, lock, lockMessages, append, since, REPEAT_WINDOW_MS };
+/**
+ * Staff release a ticket from Probably spam, under the ticket's lock. Returns the ticket, or null when it is gone (the
+ * 30-day expiry deleted it first): a release never reports a ticket that no longer exists.
+ */
+async function release(s, ticketId) {
+    return s.tx(async () => {
+        await lockMessages(s, ticketId);
+        const hit = await s.db.maybe('UPDATE help_tickets SET probably_spam_at = NULL WHERE id = $1 RETURNING id', [String(ticketId)]);
+        return hit ? get(s, ticketId) : null;
+    });
+}
+
+/**
+ * Delete what has waited in Probably spam for longer than `ageMs`. One statement, so the age is read on each row as
+ * it is deleted: a ticket staff released after any earlier look is not one of them, and a ticket goes with its
+ * messages and alert receipts (ON DELETE CASCADE) or not at all. Returns how many went.
+ */
+async function expireSpam(s, ageMs) {
+    const gone = await s.db.many('DELETE FROM help_tickets WHERE probably_spam_at < $1 RETURNING id',
+        [new Date(s.now() - ageMs).toISOString()]);
+    return gone.length;
+}
+
+module.exports = { create, get, listForRequester, listForStaff, staffCounts, replyStats, messages, addMessage, setState, release, expireSpam, lock, lockMessages, append, since, REPEAT_WINDOW_MS };
