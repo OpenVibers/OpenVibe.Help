@@ -38,6 +38,7 @@ const { createServiceReadiness } = require('./observability');
 const { createCallerLimits } = require('./http/caller-limits');
 const accountDataLib = require('./identity/account-data');
 const { createNetworkSender } = require('openvibe-sdk/account-data');
+const { createAlerts } = require('./tickets/alerts');
 const { assetVersion, send } = require('./render/layout');
 const { html } = require('./render/html');
 
@@ -65,6 +66,7 @@ async function createApp(opts = {}) {
     const search = createNetworkSearch({ config, fetchImpl, now: s.now, log });
     const terms = opts.terms || createTermsLinker({ config, fetchImpl, now: s.now, log });
     const ctx = { config, s, keys, sso, principal, catalog, search, terms, log };
+    ctx.alerts = opts.alerts || createAlerts({ config, s, fetchImpl, log });
     // The articles in OpenVibe.Search (./search-index.js), swept on its own timer once server/index.js starts it.
     ctx.searchIndex = opts.searchIndex || createSearchIndex({ config, s, catalog, log });
 
