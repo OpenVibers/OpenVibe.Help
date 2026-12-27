@@ -793,8 +793,9 @@ ${ticketPromise(replies)}`,
     r.post('/tickets/:id/release', async (req, res) => {
         if (!signedIn(req) || !staffViewer(req)) return res.sendStatus(403);
         if (!sameSite(req, res, '/staff?state=spam')) return;
-        if (!tickets.isTicketId(req.params.id)) return res.sendStatus(404);
-        await s.db.query('UPDATE help_tickets SET probably_spam_at = NULL WHERE id = $1', [req.params.id]);
+        if (!tickets.isTicketId(req.params.id) || !(await store.release(s, req.params.id))) return page(req, res, {
+            title: 'No such ticket', body: html`<h1>No such ticket</h1><p class="muted">It is not in the queue any more. <a href="/staff?state=spam">Probably spam</a>.</p>`,
+        }, 404);
         return res.redirect(303, `/tickets/${req.params.id}`);
     });
 

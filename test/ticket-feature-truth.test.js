@@ -16,7 +16,7 @@ const { boot, check, done } = require('./helpers/boot');
 
 const SAME = { 'sec-fetch-site': 'same-origin' };
 const HELP = 'openvibe.help';
-const SENTENCE = 'Replies show on the ticket\'s page under Your tickets. If you are signed in, your OpenVibe notification settings decide whether you also get a bell, push or email alert. An anon who gave an address gets one email with the private link when staff answer.';
+const SENTENCE = 'Replies show on the ticket\'s page under Your tickets. If you are signed in, your OpenVibe notification settings decide whether you also get a bell, push or email alert. An anon who gives an address on the form gets one email with the private link when staff first answer; an address given before these emails began gets none.';
 
 /** The visible page: after the head, without scripts, so a meta tag or JSON-LD cannot stand in for it. */
 const body = (htmlText) => htmlText.slice(htmlText.indexOf('</head>')).replace(/<script[\s\S]*?<\/script>/g, '');

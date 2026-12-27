@@ -85,9 +85,10 @@ async function create(s, { form, site, subject, pageUrl, body, contact, perHour,
         const id = s.newId('tkt');
         const requester = `guest:${s.newId('gst')}`;
         await s.db.query(
-            `INSERT INTO help_tickets (id, requester, site, subject, state, page_url, guest_key, guest_form, guest_contact, guest_contact_hash, probably_spam_at, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)`,
-            [id, requester, site || '', subject, DEFAULT_STATE, pageUrl || null, sha(key), sha(form), contact || null, contactHash, spam ? at : null, at]);
+            `INSERT INTO help_tickets (id, requester, site, subject, state, page_url, guest_key, guest_form, guest_contact, guest_contact_hash, guest_mail_consent_at, probably_spam_at, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)`,
+            // The form this address was given on says staff's answer is mailed to it once: that is the consent.
+            [id, requester, site || '', subject, DEFAULT_STATE, pageUrl || null, sha(key), sha(form), contact || null, contactHash, contact ? at : null, spam ? at : null, at]);
         await s.db.query(
             'INSERT INTO help_messages (id, ticket_id, author, role, body, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
             [s.newId('msg'), id, requester, 'person', body, at]);

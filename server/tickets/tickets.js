@@ -21,7 +21,7 @@ const LIMITS = { subject: 160, body: 10000, pageUrl: 500, site: 120 };
 /**
  * Where a reply reaches the person. Every surface describing tickets uses this one sentence.
  */
-const REPLY_WHERE = 'Replies show on the ticket\'s page under Your tickets. If you are signed in, your OpenVibe notification settings decide whether you also get a bell, push or email alert. An anon who gave an address gets one email with the private link when staff answer.';
+const REPLY_WHERE = 'Replies show on the ticket\'s page under Your tickets. If you are signed in, your OpenVibe notification settings decide whether you also get a bell, push or email alert. An anon who gives an address on the form gets one email with the private link when staff first answer; an address given before these emails began gets none.';
 
 const TICKET_ID = /^tkt_[0-9A-HJKMNP-TV-Z]{26}$/;
 

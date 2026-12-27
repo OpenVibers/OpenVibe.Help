@@ -156,4 +156,27 @@ async function setState(s, ticketId, state) {
     return get(s, ticketId);
 }
 
-module.exports = { create, get, listForRequester, listForStaff, staffCounts, replyStats, messages, addMessage, setState, lock, lockMessages, append, since, REPEAT_WINDOW_MS };
+/**
+ * Staff release a ticket from Probably spam, under the ticket's lock. Returns the ticket, or null when it is gone (the
+ * 30-day expiry deleted it first): a release never reports a ticket that no longer exists.
+ */
+async function release(s, ticketId) {
+    return s.tx(async () => {
+        await lockMessages(s, ticketId);
+        const hit = await s.db.maybe('UPDATE help_tickets SET probably_spam_at = NULL WHERE id = $1 RETURNING id', [String(ticketId)]);
+        return hit ? get(s, ticketId) : null;
+    });
+}
+
+/**
+ * Delete what has waited in Probably spam for longer than `ageMs`. One statement, so the age is read on each row as
+ * it is deleted: a ticket staff released after any earlier look is not one of them, and a ticket goes with its
+ * messages and alert receipts (ON DELETE CASCADE) or not at all. Returns how many went.
+ */
+async function expireSpam(s, ageMs) {
+    const gone = await s.db.many('DELETE FROM help_tickets WHERE probably_spam_at < $1 RETURNING id',
+        [new Date(s.now() - ageMs).toISOString()]);
+    return gone.length;
+}
+
+module.exports = { create, get, listForRequester, listForStaff, staffCounts, replyStats, messages, addMessage, setState, release, expireSpam, lock, lockMessages, append, since, REPEAT_WINDOW_MS };
