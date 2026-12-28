@@ -56,6 +56,8 @@ async function startNetwork({ sandboxAudiences = ['openvibe.events', 'openvibe.m
         users: new Map(), byUsername: new Map(), projects: new Map(), members: new Map(), apps: new Map(), creds: new Map(),
         grants: new Map(), quotas: new Map(), usage: new Map(), audit: [], codes: new Map(), refresh: new Map(),
         catalog: null, down: false, requests: [], tokenRequests: [], exportTokens: [], exportTtl: 300,
+        // POST /api/v1/me/reports (Network's report queue, plan 110): every filing, and how the next one is answered.
+        reports: [], reportAnswer: null,
     };
     let terms = { version: 'test-1', terms: [] };
     let issuer = null;
@@ -300,6 +302,27 @@ async function startNetwork({ sandboxAudiences = ['openvibe.events', 'openvibe.m
             if (!wanted.length) return json(400, { error: 'invalid_scope', error_description: `no grants for audience ${body.audience}` });
             return json(200, { access_token: mintApp(a, body.audience, wanted), token_type: 'Bearer', expires_in: 300, scope: wanted.join(' ') });
         }
+        if (url.pathname === '/api/v1/me/reports' && req.method === 'POST') {
+            const u = userFrom(req);
+            if (u === 'expired') return problem(json, 401, 'auth.expired', 'access token expired; refresh it');
+            if (!u) return problem(json, 401, 'auth.required', 'send Authorization: Bearer <Network access token>');
+            const body = JSON.parse(raw.toString('utf8') || '{}');
+            const answer = st.reportAnswer ? await st.reportAnswer(body, u) : null;
+            // { status, held }: the status line and headers now, the body only once `held` settles (a stalled body).
+            if (answer && answer.held) {
+                res.writeHead(answer.status, { 'Content-Type': 'application/json' });
+                res.flushHeaders();
+                await answer.held;
+                return res.end(JSON.stringify(answer.body || {}));
+            }
+            if (answer) return json(answer.status, answer.body || {});
+            // Network's cleanPageUrl (server/identity/user-reports.js): a control character anywhere refuses the filing.
+            if (body.page_url != null && (typeof body.page_url !== 'string' || /[\u0000-\u001f\u007f]/.test(body.page_url) || body.page_url.trim().length > 500)) {
+                return problem(json, 400, 'user_reports.page_url', 'page_url must be an http(s) address of at most 500 characters');
+            }
+            st.reports.push({ by: u.subject, body, bytes: raw.length });
+            return json(201, { created: true, report: { id: st.reports.length, kind: 'site', reporter: u.subject, target: null, site: body.site, page_url: body.page_url || null, help_ticket: body.help_ticket || null, reason: body.reason, detail: body.detail || '', status: 'open' } });
+        }
         if (url.pathname.startsWith('/api/v1/projects')) {
             const u = userFrom(req);
             if (u === 'expired') return problem(json, 401, 'auth.expired', 'access token expired; refresh it');
@@ -324,6 +347,8 @@ async function startNetwork({ sandboxAudiences = ['openvibe.events', 'openvibe.m
         setCatalog(list) { st.catalog = list; },
         setTerms(next) { terms = next; },
         setDown(v) { st.down = v; },
+        /** fn(body, user) → { status, body } to answer the next reports instead of filing them, or null to file. */
+        setReportAnswer(fn) { st.reportAnswer = fn; },
         mintApp: (appId, audience, cap, extra = {}) => { const a = st.apps.get(appId); const now = Math.floor(Date.now() / 1000); return serviceAuth.signServiceToken({ iss: issuer, sub: `app:${a.id}`, actor_type: 'app', aud: [audience], cap, ns: [a.project_id], project_id: a.project_id, env: a.environment, iat: now, exp: now + 300, jti: `tok_${crypto.randomBytes(8).toString('hex')}`, ...extra }, privatePem); },
         close: srv.close,
     };

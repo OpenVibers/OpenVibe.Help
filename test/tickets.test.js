@@ -409,6 +409,12 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         assert.strictEqual(conversation.status, 200);
         assert.ok(conversation.text.includes('I press Go Live'), 'the description is not on the page');
         assert.ok(conversation.text.includes('Which browser version?'), 'the staff reply is not on the page');
+        // The conversation's styles ride with the ticket page, not with app.css, which the home page loads too
+        // (test/perf-budget.test.js holds the home page's CSS to its budget).
+        assert.ok(conversation.text.includes('/css/ticket.css?v='), 'the ticket page does not load its stylesheet');
+        assert.ok(!(await t.get('/')).text.includes('/css/ticket.css'), 'the home page loads the ticket stylesheet');
+        assert.match((await t.get('/css/ticket.css')).text, /\.ticket-title \{[^}]*overflow-wrap: anywhere/);
+        assert.ok(!/^\.(ticket-title|ticket-avatar|state-form|conversation|msg)\b/m.test((await t.get('/css/app.css')).text), 'app.css still carries the ticket page rules');
         assert.strictEqual((await t.get('/staff', { as: ada })).status, 200);
         assert.strictEqual((await t.get('/staff', { as: kim })).status, 403);
         assert.strictEqual((await t.get('/staff')).status, 401);
@@ -637,7 +643,7 @@ const SUBJECT = 'Nothing happens when I press Go Live';
         for (const name of ['help_tickets', 'help_messages']) assert.ok(tables.includes(name), `${name} is missing (have ${tables.join(', ')})`);
         const rows = await t.ctx.s.db.many('SELECT * FROM help_tickets WHERE subject = $1', [SUBJECT]);
         assert.strictEqual(rows.length, 1);
-        assert.deepStrictEqual(Object.keys(rows[0]).sort(), ['created_at', 'guest_answer_notified_at', 'guest_contact', 'guest_contact_hash', 'guest_form', 'guest_key', 'guest_mail_consent_at', 'guest_stopped_at', 'id', 'page_url', 'probably_spam_at', 'requester', 'site', 'state', 'subject', 'updated_at']);
+        assert.deepStrictEqual(Object.keys(rows[0]).sort(), ['created_at', 'guest_answer_notified_at', 'guest_contact', 'guest_contact_hash', 'guest_form', 'guest_key', 'guest_mail_consent_at', 'guest_stopped_at', 'id', 'page_url', 'probably_spam_at', 'requester', 'safety_reason', 'safety_report', 'site', 'state', 'subject', 'updated_at']);
         assert.match(rows[0].id, TKT);
         assert.match(rows[0].requester, /^user:usr_/);
         assert.deepStrictEqual([rows[0].guest_contact, rows[0].guest_form, rows[0].guest_key, rows[0].guest_mail_consent_at], [null, null, null, null], 'a ticket opened with an account carries nothing of a guest');

@@ -64,6 +64,7 @@ const fields = (form, extra = {}) => ({ form, subject: 'I will not sign in', mes
         assert.strictEqual(read.status, 200);
         assert.ok(read.text.includes('Your site showed my name to strangers.'));
         assert.ok(!read.text.includes(key), 'the page never shows the key again');
+        assert.ok(read.text.includes('/css/ticket.css?v='), 'the guest ticket page does not load the conversation stylesheet');
 
         // Staff: the same queue, marked guest, with the email given; staff answer as on any ticket.
         const queue = await t.get('/staff', { as: ada });
