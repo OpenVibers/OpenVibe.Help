@@ -467,11 +467,18 @@ ${raw(icons.appHtml(x.appIcon, { size: 32 }))}
 </details>`;
     }
 
+    // How long a guest ticket and its email are kept (server/tickets/retention.js), said where they are given; nothing
+    // is said while the operator has set no time. A reply or a change of state starts the time again, and an email
+    // kept as long as the ticket simply goes with it.
+    const afterDays = (n, what) => (n > 0 ? `${n} day${n === 1 ? '' : 's'} after ${what} last changes` : '');
+    const { keepDays, emailDays } = config.guest;
+    const guestKept = { ticket: afterDays(keepDays, 'it'),
+        email: emailDays > 0 && !(keepDays > 0 && keepDays <= emailDays) ? afterDays(emailDays, 'the ticket') : '' };
     // `formId` makes it the form without an account (server/tickets/guest.js): its own action, its one-time id and an
     // email field that may stay empty.
     const ticketForm = ({ values = {}, problem = null, formId = null } = {}) => html`<form class="card ticket-form" method="post" action="${formId ? '/tickets/guest' : '/tickets'}"${formId ? raw(' id="guest"') : ''}>
 ${formId ? html`<h2>Send it without an account</h2>
-<p class="small muted">No sign-in and no email needed. Keep the private link to read the answer and write back. If you give an address, we send one email when staff answer.</p>
+<p class="small muted">No sign-in and no email needed. Keep the private link to read the answer and write back. If you give an address, we send one email when staff answer.${guestKept.ticket ? ` We delete the ticket ${guestKept.ticket}.` : ''}</p>
 <input type="hidden" name="form" value="${formId}"><div class="sr-only" aria-hidden="true"><label for="company">Company</label><input id="company" name="company" tabindex="-1" autocomplete="off"></div>` : ''}
 ${problem ? notice(problem, 'warn') : ''}
 <div class="field"><span class="field-label" id="site-label">Which site is this about?</span>${sitePicker(values.site || '')}
@@ -486,7 +493,7 @@ ${config.safetyReports.enabled && !formId ? html`<div class="field"><label for="
 <div class="field"><label for="page_url">Page you were on</label><input id="page_url" name="page_url" type="text" maxlength="${tickets.LIMITS.pageUrl}" value="${values.pageUrl || ''}" placeholder="https://openvibe.example/some/page">
 <p class="small muted">Optional, and only useful if you have it: it is stored as text and never opened by us.</p></div>
 ${formId ? html`<div class="field"><label for="contact">Email (optional)</label><input id="contact" name="contact" type="email" maxlength="254" autocomplete="email" value="${values.contact || ''}">
-<p class="small muted">If staff answer, this address gets one email with your private link.</p></div>` : ''}
+<p class="small muted">If staff answer, this address gets one email with your private link.${guestKept.email ? ` We erase it ${guestKept.email}.` : ''}</p></div>` : ''}
 <p class="ticket-submit">${raw(kit.button({ label: formId ? 'Send it without an account' : 'Open the ticket', kind: 'primary' }))}</p>
 ${formId ? '' : html`<p class="small"><a href="/tickets">Your tickets</a></p>`}
 </form>`;
@@ -791,8 +798,10 @@ ${ticketPromise(replies)}`,
         const check = tickets.validateMessage(req.body || {});
         if (!check.ok) return res.redirect(303, `/tickets/${row.id}`);
         const staffWriter = staffViewer(req);
-        await store.addMessage(s, row.id, { author: requesterOf(req), role: staffWriter ? 'staff' : 'person', body: check.fields.body,
+        const after = await store.addMessage(s, row.id, { author: requesterOf(req), role: staffWriter ? 'staff' : 'person', body: check.fields.body,
             state: staffWriter && ['waiting', 'solved'].includes(req.body?.state) ? req.body.state : null });
+        // Deleted after it was read above (guest retention, spam expiry, an account's deletion): gone, not an error page.
+        if (!after) return page(req, res, { title: 'No such ticket', body: html`<h1>No such ticket</h1><p class="muted">It no longer exists, so the reply was not saved. <a href="/tickets">Your tickets</a>.</p>` }, 404);
         return res.redirect(303, `/tickets/${row.id}`);
     });
 

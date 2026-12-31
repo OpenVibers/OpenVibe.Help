@@ -194,6 +194,8 @@ function createApi(ctx) {
         if (!check.ok) return problem(req, res, 422, check.code, check.detail);
         const staffWriter = isStaff(req.principal);
         const after = await store.addMessage(s, row.id, { author: req.principal.requester, role: staffWriter ? 'staff' : 'person', body: check.fields.body });
+        // Deleted after load() read it (guest retention, spam expiry, an account's deletion): gone, not an internal error.
+        if (!after) return problem(req, res, 404, 'ticket.not_found', 'This ticket no longer exists.');
         res.set('Location', `/api/v1/tickets/${row.id}`);
         return res.status(201).json(tickets.toWire(after, { messages: (await store.messages(s, row.id)).map(tickets.toWireMessage) }));
     });
@@ -212,6 +214,7 @@ function createApi(ctx) {
         const state = (req.body || {}).state;
         if (!tickets.isState(state)) return problem(req, res, 422, 'ticket.invalid', `state: one of ${tickets.STATES.join(', ')}`);
         const after = await store.setState(s, row.id, state);
+        if (!after) return problem(req, res, 404, 'ticket.not_found', 'This ticket no longer exists.');
         return res.json(tickets.toWire(after));
     });
 

@@ -132,7 +132,10 @@ async function replyStats(s, { sample = 200 } = {}) {
 
 const messages = (s, ticketId) => s.db.many('SELECT id, author, role, body, created_at FROM help_messages WHERE ticket_id = $1 ORDER BY id', [String(ticketId)]);
 
-/** Append a reply and move updated_at. `role` is person or staff, decided by the caller's session. */
+/**
+ * Append a reply and move updated_at. `role` is person or staff, decided by the caller's session. Null when the ticket
+ * is gone (deleted after the caller read it: guest retention, spam expiry or an account's deletion).
+ */
 async function addMessage(s, ticketId, { author, role, body, state = null }) {
     return s.tx(async () => {
         await lockMessages(s, ticketId);
@@ -143,8 +146,13 @@ async function addMessage(s, ticketId, { author, role, body, state = null }) {
 /** The lock a reply and a guest's "stop the link" share, so neither can pass the other between its check and write. */
 const lockMessages = (s, ticketId) => lock(s, `help_messages:${ticketId}`);
 
-/** Inside a transaction that holds lockMessages: save the reply (once) and move updated_at. */
+/**
+ * Inside a transaction that holds lockMessages: save the reply (once) and move updated_at. The ticket is read again
+ * first, under the lock guest retention (server/tickets/retention.js) also takes and with the row itself locked, so a
+ * ticket deleted after the caller's own read answers null, not a foreign-key error.
+ */
 async function append(s, ticketId, { author, role, body, state = null }) {
+    if (!(await s.db.maybe('SELECT id FROM help_tickets WHERE id = $1 FOR UPDATE', [String(ticketId)]))) return null;
     // The same reply from the same person a moment ago is the one already saved (a double click on Send).
     const last = await s.db.maybe('SELECT author, body, created_at FROM help_messages WHERE ticket_id = $1 ORDER BY id DESC LIMIT 1', [ticketId]);
     if (last && last.author === author && last.body === body && last.created_at >= since(s)) return get(s, ticketId);
@@ -166,12 +174,14 @@ async function setState(s, ticketId, state) {
 
 /**
  * Staff release a ticket from Probably spam, under the ticket's lock. Returns the ticket, or null when it is gone (the
- * 30-day expiry deleted it first): a release never reports a ticket that no longer exists.
+ * 30-day expiry deleted it first): a release never reports a ticket that no longer exists. A release is a change of
+ * the ticket and moves updated_at, the clock guest retention counts from: a ticket staff only now let through is not
+ * deleted, nor its email erased, the next hour for the days it waited in Probably spam.
  */
 async function release(s, ticketId) {
     return s.tx(async () => {
         await lockMessages(s, ticketId);
-        const hit = await s.db.maybe('UPDATE help_tickets SET probably_spam_at = NULL WHERE id = $1 RETURNING id', [String(ticketId)]);
+        const hit = await s.db.maybe('UPDATE help_tickets SET probably_spam_at = NULL, updated_at = $2 WHERE id = $1 RETURNING id', [String(ticketId), s.iso()]);
         return hit ? get(s, ticketId) : null;
     });
 }

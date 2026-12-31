@@ -16,7 +16,7 @@ const { startTelemetryRetention } = require('openvibe-sdk/telemetry');
 function createLifecycle({ server, ctx, exit, signals, timers = [], extra = [] }) {
     return gracefulStop({
         name: 'OpenVibe.Help', server, deadlineExitCode: 0, exit, signals, deadlineMs: 10_000,
-        close: [() => { for (const t of timers) clearInterval(t); }, () => ctx.keys.client.stop(), () => ctx.searchIndex.stop(), async () => { clearInterval(ctx.telemetryTick); if (ctx.retention) await ctx.retention.stop(); if (ctx.telemetry) await ctx.telemetry.stop(); }, () => ctx.s.close(), ...extra],
+        close: [() => { for (const t of timers) clearInterval(t); }, () => ctx.keys.client.stop(), () => ctx.searchIndex.stop(), async () => { if (ctx.guestRetention) await ctx.guestRetention.stop(); }, async () => { clearInterval(ctx.telemetryTick); if (ctx.retention) await ctx.retention.stop(); if (ctx.telemetry) await ctx.telemetry.stop(); }, () => ctx.s.close(), ...extra],
     });
 }
 
@@ -46,6 +46,8 @@ async function start() {
     ctx.keys.client.start();
     ctx.searchIndex.start();
     if (!process.env.HELP_DRILL && ctx.alerts) ctx.alerts.start();
+    // Guest tickets and their emails go after HELP_GUEST_KEEP_DAYS / HELP_GUEST_EMAIL_DAYS (off unless set).
+    if (!process.env.HELP_DRILL) ctx.guestRetention = require('./tickets/retention').startGuestRetention({ s: ctx.s, config, log: ctx.log || console });
 
     // Subscribe to the two ADR-033 topics at OpenVibe.Events (idempotent; off without HELP_EVENTS_URL and
     // HELP_EVENTS_SECRET). The consumer itself is mounted in server/app.js.

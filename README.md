@@ -204,7 +204,9 @@ See [.env.example](.env.example). Required in production: `OV_OAUTH_CLIENT_SECRE
 Network), `BASE_URL`, `DATABASE_URL` and `DATABASE_DIRECT_URL`. Optional: `HELP_SEARCH_URL` (default
 `https://search.openvibe.network`), `HELP_SEARCH_LIMIT`, `HELP_SEARCH_TIMEOUT_MS`, `HELP_SEARCH_CACHE_MS`, the
 per-caller limits, Valkey, and `HELP_GUEST_TICKETS` / `HELP_GUEST_TICKETS_HOUR` (tickets without an account, off by
-default; when on, at most that many an hour from every guest together, default 60), and `HELP_DMCA_REGISTRATION` / `HELP_PSL_ENTRY` (shown on `/abuse` only when set, off by default). The database is the only required readiness check; the Network signing key, the OAuth
+default; when on, at most that many an hour from every guest together, default 60), `HELP_GUEST_EMAIL_DAYS` /
+`HELP_GUEST_KEEP_DAYS` (days after a guest ticket last changed before its email is erased and the ticket with its
+messages is deleted, `server/tickets/retention.js`; unset keeps them, and the form says the time only when set), and `HELP_DMCA_REGISTRATION` / `HELP_PSL_ENTRY` (shown on `/abuse` only when set, off by default). The database is the only required readiness check; the Network signing key, the OAuth
 client and Valkey are optional (the service says so, per check, on `/api/ready`).
 
 ## Data sources and their terms
