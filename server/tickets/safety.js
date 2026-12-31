@@ -33,6 +33,8 @@ const LABEL = new Map(REASONS);
 // Network keeps at most 2000 characters of detail and takes a body of at most 16 kB.
 const DETAIL_MAX = 2000;
 const STATES = ['pending', 'sent', 'not_sent', 'unconfirmed'];
+// What the owner may send again; pending is a send in flight (or one a stop cut short) and is left alone.
+const RESENDABLE = ['not_sent', 'unconfirmed'];
 // Network's cleanPageUrl refuses the whole filing over a page with a control character or of more than 500 characters.
 const PAGE_MAX = 500;
 const CONTROL = /[\u0000-\u001f\u007f]/;
@@ -107,18 +109,44 @@ function createSafetyReports({ config, fetchImpl = globalThis.fetch, log = conso
      * refreshes once on 401); `who()` is the person acting right now, checked before each try, the retry included,
      * so a session that changed hands in between never files a report in the ticket owner's name.
      */
-    async function send(s, row, { reason, body, as, who }) {
-        let state;
+    async function attempt(row, { reason, body, as, who }) {
         try {
-            state = await as((token) => (who() === row.requester ? post(token, row, { reason, body }) : 'not_sent'));
+            return await as((token) => (who() === row.requester ? post(token, row, { reason, body }) : 'not_sent'));
         } catch (err) {
-            state = err && err.status === 401 ? 'not_sent' : 'unconfirmed';
+            return err && err.status === 401 ? 'not_sent' : 'unconfirmed';
         }
-        await s.db.query("UPDATE help_tickets SET safety_report = $2 WHERE id = $1 AND safety_report = 'pending'", [row.id, state]);
+    }
+    const record = (s, id, state) => s.db.query("UPDATE help_tickets SET safety_report = $2 WHERE id = $1 AND safety_report = 'pending'", [id, state]);
+
+    async function send(s, row, opts) {
+        const state = await attempt(row, opts);
+        await record(s, row.id, state);
         return state;
     }
 
-    return { send };
+    /**
+     * The ticket's owner sends a not_sent or unconfirmed report again (POST /tickets/:id/safety). The report goes in
+     * the owner's name, so only their own session can send it: a staff token would file it as the staff member, and
+     * Help keeps nobody else's session. One write claims the ticket (back to pending), so two clicks at once send
+     * once and a ticket already sent, pending or erased sends nothing. Its reason, site, page and first words are read
+     * again under that claim. A try that ends not_sent leaves the state it had: an unconfirmed report may have
+     * arrived, and a refusal now does not prove the first try failed. Returns the state recorded, or null.
+     */
+    async function resend(s, id, { as, who }) {
+        // The row is locked while it is read, so a second click waits here and then finds it pending.
+        const row = await s.db.maybe(`UPDATE help_tickets t SET safety_report = 'pending'
+            FROM (SELECT id, safety_report AS was FROM help_tickets WHERE id = $1 FOR UPDATE) o
+            WHERE t.id = o.id AND t.safety_reason IS NOT NULL AND t.safety_report = ANY($2::text[])
+            RETURNING t.id, t.requester, t.site, t.page_url, t.safety_reason, o.was`, [String(id), RESENDABLE]);
+        if (!row) return null;
+        const first = await s.db.maybe('SELECT body FROM help_messages WHERE ticket_id = $1 AND author = $2 ORDER BY id LIMIT 1', [row.id, row.requester]);
+        const tried = await attempt(row, { reason: row.safety_reason, body: first ? first.body : '', as, who });
+        const state = tried === 'not_sent' ? row.was : tried;
+        await record(s, row.id, state);
+        return state;
+    }
+
+    return { send, resend };
 }
 
 /** What the ticket page says about its safety report, or '' when the ticket has none. */
@@ -130,4 +158,15 @@ function describe(row) {
     return `Safety: ${what}. We could not confirm it reached the safety review; support will read it here.`;
 }
 
-module.exports = { REASONS, STATES, DETAIL_MAX, validate, createSafetyReports, describe };
+/** May this ticket's report be sent again? Only a not_sent or unconfirmed one. */
+const canResend = (row) => Boolean(row && row.safety_reason && RESENDABLE.includes(row.safety_report));
+
+/** The safety part of a ticket in staff's queue, in a few words, or '' when the ticket has none. */
+function brief(row) {
+    if (!row || !row.safety_reason) return '';
+    const what = LABEL.get(row.safety_reason) || row.safety_reason;
+    const where = row.safety_report === 'sent' ? 'sent to review' : row.safety_report === 'not_sent' ? 'not sent' : 'not confirmed';
+    return `Safety: ${what} · ${where}`;
+}
+
+module.exports = { REASONS, STATES, DETAIL_MAX, validate, createSafetyReports, describe, brief, canResend };

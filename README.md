@@ -144,6 +144,10 @@ page is the conversation; a reply stays there.
   site report (`site`, `reason`, the first 2000 characters as `detail`, an http(s) `page_url`, `help_ticket`) with the
   person's own token, into the one queue moderators read. `help_tickets.safety_report` records `sent`, `not_sent` or
   `unconfirmed` (`migrations/0010_ticket_safety.sql`), and the ticket page says which (`server/tickets/safety.js`).
+  The staff queue (`/staff`) shows each safety ticket's reason and where its report stands. A `not_sent` or
+  `unconfirmed` report can be sent again from the ticket page (`POST /tickets/:id/safety`), by its owner only: the
+  report goes in their name, so staff see why they cannot send it. One write claims the ticket, so two clicks send
+  once. A resend that is refused keeps the state the ticket already had.
 
 Tables (`migrations/0002_tickets.sql`): `help_tickets` (`tkt_<ULID>`, requester subject, site, subject, state,
 `page_url`, created/updated) and `help_messages` (`ticket id, author subject, role person|staff, body, created_at`).
