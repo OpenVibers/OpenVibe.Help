@@ -114,6 +114,52 @@ const KEEP = { keepDays: 90, emailDays: 30 };
         await timer.stop();
     });
 
+    await check('a ticket staff release from Probably spam starts its time again: it is not deleted, nor its email erased, the next hour', async () => {
+        day(300);
+        const held = await guest.create(s, { form: guest.newFormId(), subject: 'Held', body: 'About Held, at length.', contact: 'held@example.org', perHour: 60, trap: 'x' });
+        day(310);
+        assert.strictEqual((await t.get(`/tickets/${held.row.id}/release`, { as: ada, method: 'POST', headers: SAME })).status, 303);
+        clock += 60 * 60 * 1000;
+        // Seven and three days, both shorter than the ten it waited in Probably spam (which deletes at thirty).
+        await expireGuests(s, { keepDays: 7, emailDays: 3 });
+        assert.ok(await store.get(s, held.row.id), 'the released ticket stays');
+        assert.strictEqual((await row(held.row.id)).guest_contact, 'held@example.org', 'staff can still answer, and the answer email still goes');
+        day(314);
+        await expireGuests(s, { keepDays: 7, emailDays: 3 });
+        assert.deepStrictEqual(await row(held.row.id), { guest_contact: null, guest_contact_hash: null }, 'three days after the release');
+    });
+
+    await check('a staff answer or state change that comes just after the pass deleted the ticket is 404, not an error', async () => {
+        const bearer = t.network.userToken(ada);
+        // The write read the ticket, then the pass deleted it before the write took the ticket's lock.
+        const racing = async (write, on) => {
+            day(400);
+            const gone = await send('Gone', 'gone@example.org');
+            day(500);
+            const tx = s.tx;
+            const [q, maybe] = [s.db.query, s.db.maybe];
+            const restore = () => { s.tx = tx; s.db.query = q; s.db.maybe = maybe; };
+            const pass = async () => { restore(); await expireGuests(s, KEEP); assert.strictEqual(await store.get(s, gone.row.id), null); };
+            if (on === 'tx') s.tx = async (fn) => { await pass(); return tx(fn); };
+            else for (const m of ['query', 'maybe']) {
+                const orig = s.db[m];
+                s.db[m] = async function (sql, args) { if (/^UPDATE help_tickets SET state/.test(sql)) await pass(); return orig.call(this, sql, args); };
+            }
+            try { return { res: await write(gone.row.id), id: gone.row.id }; } finally { restore(); }
+        };
+        const api = await racing((id) => t.get(`/api/v1/tickets/${id}/messages`, { bearer, json: { message: 'Here is the answer.' } }), 'tx');
+        assert.strictEqual(api.res.status, 404, api.res.text);
+        assert.strictEqual(api.res.json().code, 'ticket.not_found');
+        assert.strictEqual(Number(await s.db.value('SELECT count(*) FROM help_messages WHERE ticket_id = $1', [api.id])), 0);
+        const pageReply = await racing((id) => t.get(`/tickets/${id}`, { as: ada, form: { message: 'Here is the answer.' }, headers: SAME }), 'tx');
+        assert.strictEqual(pageReply.res.status, 404, pageReply.res.text.slice(0, 300));
+        assert.match(pageReply.res.text, /No such ticket/);
+        const state = await racing((id) => t.get(`/api/v1/tickets/${id}/state`, { bearer, json: { state: 'solved' } }), 'q');
+        assert.strictEqual(state.res.status, 404, state.res.text);
+        assert.strictEqual(state.res.json().code, 'ticket.not_found');
+        assert.strictEqual(await store.get(s, state.id), null);
+    });
+
     await t.close();
     done();
 })();

@@ -798,8 +798,10 @@ ${ticketPromise(replies)}`,
         const check = tickets.validateMessage(req.body || {});
         if (!check.ok) return res.redirect(303, `/tickets/${row.id}`);
         const staffWriter = staffViewer(req);
-        await store.addMessage(s, row.id, { author: requesterOf(req), role: staffWriter ? 'staff' : 'person', body: check.fields.body,
+        const after = await store.addMessage(s, row.id, { author: requesterOf(req), role: staffWriter ? 'staff' : 'person', body: check.fields.body,
             state: staffWriter && ['waiting', 'solved'].includes(req.body?.state) ? req.body.state : null });
+        // Deleted after it was read above (guest retention, spam expiry, an account's deletion): gone, not an error page.
+        if (!after) return page(req, res, { title: 'No such ticket', body: html`<h1>No such ticket</h1><p class="muted">It no longer exists, so the reply was not saved. <a href="/tickets">Your tickets</a>.</p>` }, 404);
         return res.redirect(303, `/tickets/${row.id}`);
     });
 
