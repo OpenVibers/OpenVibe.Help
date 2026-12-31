@@ -11,6 +11,7 @@ const config = require('../server/config');
 const store = require('../server/tickets/store');
 const guest = require('../server/tickets/guest');
 const { expireGuests, startGuestRetention, DAY_MS } = require('../server/tickets/retention');
+const { createAlerts } = require('../server/tickets/alerts');
 
 const SAME = { 'sec-fetch-site': 'same-origin' };
 const formIdOf = (text) => (text.match(/name="form" value="([^"]+)"/) || [])[1];
@@ -158,6 +159,45 @@ const KEEP = { keepDays: 90, emailDays: 30 };
         assert.strictEqual(state.res.status, 404, state.res.text);
         assert.strictEqual(state.res.json().code, 'ticket.not_found');
         assert.strictEqual(await store.get(s, state.id), null);
+    });
+
+    await check('a ticket the pass deletes while staff alerts run is not announced, and the run still finishes', async () => {
+        // Network as a stub that records what would have been sent; `onPush` runs while a push is on the way.
+        const sent = [];
+        let onPush = null;
+        const fetchImpl = async (url, options = {}) => {
+            if (url.endsWith('/oauth/token')) return { ok: true, status: 200, json: async () => ({ access_token: 'local-test', expires_in: 300 }) };
+            if (url.endsWith('/internal/help/staff')) return { ok: true, status: 200, json: async () => ({ staff: [{ subject: 'usr_staff' }] }) };
+            sent.push({ url, body: JSON.parse(options.body) });
+            if (onPush && url.endsWith('/internal/notifications/upsert')) { const h = onPush; onPush = null; await h(); }
+            return { ok: true, status: 200, json: async () => ({ ok: true }) };
+        };
+        const pushesFor = (id) => sent.filter((x) => x.url.endsWith('/internal/notifications/upsert') && x.body.url.endsWith(`/tickets/${id}`));
+        const queued = () => sent.filter((x) => x.url.endsWith('/internal/help/queue')).length;
+        // `between`: the pass runs after run() read its snapshot, before any push ("snapshot") or during the push ("push").
+        const race = async (between) => {
+            day(600);
+            const waiting = await send(`Waiting ${between}`, null);
+            await createAlerts({ config: t.config, s, fetchImpl, log: { warn() {} } }).run();
+            clock += 90 * DAY_MS + 60 * 60 * 1000;   // its daily reminder and its deletion are now both due
+            sent.length = 0;
+            const pass = async () => { await expireGuests(s, KEEP); assert.strictEqual(await store.get(s, waiting.row.id), null); };
+            const db = Object.create(s.db);
+            let hooked = false;
+            db.many = async (...args) => {
+                const rows = await s.db.many(...args);
+                if (!hooked && /FROM help_messages m JOIN help_tickets t/.test(args[0])) { hooked = true; if (between === 'snapshot') await pass(); }
+                return rows;
+            };
+            if (between === 'push') onPush = pass;
+            await createAlerts({ config: t.config, s: { ...s, db }, fetchImpl, log: { warn() {} } }).run();
+            assert.ok(hooked, 'the pass ran inside the alerts run');
+            assert.strictEqual(queued(), 1, 'the run reached the queue post: a deleted ticket does not stop it');
+            assert.strictEqual(Number(await s.db.value('SELECT count(*) FROM help_ticket_alerts WHERE ticket_id = $1', [waiting.row.id])), 0);
+            return pushesFor(waiting.row.id).length;
+        };
+        assert.strictEqual(await race('snapshot'), 0, 'no reminder goes out for a ticket that is already gone');
+        assert.strictEqual(await race('push'), 1, 'deleted while its push was on the way: that one push, and nothing after');
     });
 
     await t.close();

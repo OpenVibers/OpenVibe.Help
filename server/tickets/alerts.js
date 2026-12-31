@@ -12,22 +12,39 @@ function createAlerts({ config, s, fetchImpl = globalThis.fetch, log = console }
         scope: 'network.notifications.push network.staff.read', fetchImpl });
     const aiTokens = serviceAuth.createTokenClient({ tokenUrl: `${base}/oauth/token`, clientId: config.oauth.clientId,
         clientSecret: config.oauth.clientSecret, audience: 'openvibe.ai', scope: 'ai.run.create', fetchImpl });
-    const call = async (method, path, body) => {
+    const call = async (method, path, body, auth = null) => {
         const response = await fetchImpl(`${base}${path}`, { method, headers: { Accept: 'application/json',
-            ...(body ? { 'Content-Type': 'application/json' } : {}), ...(await tokens.authHeaders()) },
+            ...(body ? { 'Content-Type': 'application/json' } : {}), ...(auth || await tokens.authHeaders()) },
         body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(12000) });
         if (!response.ok) throw new Error(`Network ${path}: ${response.status}`);
         return response.json();
     };
     const delivered = async (ticket, event, recipient) => Boolean(await s.db.maybe(
         'SELECT 1 FROM help_ticket_alerts WHERE ticket_id = $1 AND event_key = $2 AND recipient = $3', [ticket, event, recipient]));
-    const mark = (ticket, event, recipient) => s.db.query(
-        'INSERT INTO help_ticket_alerts (ticket_id, event_key, recipient, delivered_at) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING',
-        [ticket, event, recipient, s.iso()]);
+    // The receipt of a ticket deleted while its push was on the way (guest retention, an account's deletion) has
+    // nothing to belong to: it is not written, and that is not an error that stops the rest of the run.
+    const mark = async (ticket, event, recipient) => {
+        try {
+            await s.db.query(
+                `INSERT INTO help_ticket_alerts (ticket_id, event_key, recipient, delivered_at)
+                 SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM help_tickets WHERE id = $1) ON CONFLICT DO NOTHING`,
+                [ticket, event, recipient, s.iso()]);
+        } catch (error) {
+            if (error && error.code === '23503') return;
+            throw error;
+        }
+    };
+    /**
+     * One push, once. run() walks a snapshot that may be older than a delete since (guest retention
+     * server/tickets/retention.js runs beside it, as does an account's deletion), so the ticket is read again right
+     * before the push, after the token is in hand: a ticket that is gone, or held as spam, is not announced.
+     */
     const notify = async (ticket, event, recipient, title, message, url) => {
         if (await delivered(ticket, event, recipient)) return;
+        const auth = await tokens.authHeaders();
+        if (!(await s.db.maybe('SELECT 1 FROM help_tickets WHERE id = $1 AND probably_spam_at IS NULL', [ticket]))) return;
         await call('POST', '/internal/notifications/upsert', { key: `help:${event.toLowerCase()}`, subject: recipient,
-            type: 'GENERIC', title, message, url, category: 'system', priority: 'critical' });
+            type: 'GENERIC', title, message, url, category: 'system', priority: 'critical' }, auth);
         await mark(ticket, event, recipient);
     };
     /**
