@@ -11,6 +11,8 @@ const trim = (s) => String(s || '').replace(/\/+$/, '');
 const int = (v, def) => (Number.isFinite(parseInt(v, 10)) ? parseInt(v, 10) : def);
 /** The value, trimmed, when it has exactly this shape; otherwise '' (off). */
 const shaped = (v, re) => { const x = String(v == null ? '' : v).trim(); return re.test(x) ? x : ''; };
+/** A whole number of days from 1 to 3650 (ten years); anything else, unset included, is 0 (off). */
+const days = (v) => { const x = String(v == null ? '' : v).trim(); const n = /^\d{1,4}$/.test(x) ? Number(x) : 0; return n >= 1 && n <= 3650 ? n : 0; };
 
 function load(env = process.env) {
     const nodeEnv = env.NODE_ENV || 'development';
@@ -48,9 +50,13 @@ function load(env = process.env) {
 
         // A ticket without an account (server/tickets/guest.js): off unless HELP_GUEST_TICKETS=on. When on, a signed-out
         // visitor may open a ticket and gets a private link to it; all guests together may open guestPerHour an hour.
+        // How long they are kept (server/tickets/retention.js), counted from the ticket's last change: emailDays, then
+        // the email given is erased; keepDays, then the ticket and its messages are deleted. 0 (unset) keeps them.
         guest: {
             enabled: ['on', 'true', '1'].includes(String(env.HELP_GUEST_TICKETS || '').trim().toLowerCase()),
             perHour: Math.max(1, int(env.HELP_GUEST_TICKETS_HOUR, 60)),
+            keepDays: days(env.HELP_GUEST_KEEP_DAYS),
+            emailDays: days(env.HELP_GUEST_EMAIL_DAYS),
         },
 
         // PostgreSQL (ADR-035): DATABASE_URL serves (PgBouncer), DATABASE_DIRECT_URL migrates (owner role). In
