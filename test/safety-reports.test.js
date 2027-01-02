@@ -272,5 +272,160 @@ const FORM = { site: 'openvibe.live', subject: 'Someone keeps messaging me', mes
         assert.ok(signed.text.includes('name="safety_reason"'), 'the signed-in form keeps the choice');
     });
     await both.close();
+
+    // Sending again (POST /tickets/:id/safety) and the staff queue's safety line. A fresh service, so the queue holds
+    // only these tickets.
+    const u = await boot({ env: { HELP_SAFETY_REPORTS: '1', HELP_SAFETY_REPORTS_TIMEOUT_MS: '600' } });
+    const ann = u.network.addUser('ann');
+    const bo = u.network.addUser('bo');
+    const ada = u.network.addUser('ada', { role: 'admin' });
+    const stateOf = async (id) => (await u.ctx.s.db.maybe('SELECT safety_report FROM help_tickets WHERE id = $1', [id])).safety_report;
+    const filedFor = (id) => u.network.state.reports.filter((r) => r.body.help_ticket === id);
+    const tries = () => u.network.requests.filter((r) => r.path === '/api/v1/me/reports').length;
+    let n = 0;
+    /** A safety ticket of ann's whose first report got `answer` (null: filed). */
+    const opened = async (answer, form = {}) => {
+        u.network.setReportAnswer(answer ? () => answer : null);
+        const made = await u.get('/tickets', { as: ann, form: { ...FORM, subject: `Unsafe ${++n}`, ...form }, headers: SAME });
+        u.network.setReportAnswer(null);
+        assert.strictEqual(made.status, 303, made.text);
+        return TKT.exec(made.headers.get('location'))[1];
+    };
+    const again = (id, as = ann, o = {}) => u.get(`/tickets/${id}/safety`, { method: 'POST', as: o.cookie ? undefined : as, cookie: o.cookie, form: {}, headers: SAME });
+    const REFUSED = { status: 400, body: { code: 'user_reports.site' } };
+    const DOWN = { status: 503, body: {} };
+    const BUTTON = 'Send it to the safety review again';
+
+    await check('the staff queue shows each safety ticket\'s reason and where its report stands', async () => {
+        const sent = await opened(null);
+        const refused = await opened(REFUSED, { safety_reason: 'scam' });
+        const down = await opened(DOWN, { safety_reason: 'spam' });
+        const plain = await opened(null, { safety_reason: '' });
+        const q = await u.get('/staff?state=all', { as: ada });
+        assert.strictEqual(q.status, 200, q.text);
+        const rowText = (id) => (q.text.split(`href="/tickets/${id}"`)[1] || '').split('</tr>')[0];
+        assert.ok(rowText(sent).includes('Safety: Harassment or bullying · sent to review'), rowText(sent));
+        assert.ok(rowText(refused).includes('Safety: A scam · not sent'), rowText(refused));
+        assert.ok(rowText(down).includes('Safety: Spam · not confirmed'), rowText(down));
+        assert.ok(!rowText(plain).includes('Safety:'), 'an ordinary ticket has no safety line');
+    });
+
+    await check('the owner sends an unconfirmed report again: one click files it once, as them, and the page says sent', async () => {
+        const id = await opened(DOWN);
+        assert.strictEqual(await stateOf(id), 'unconfirmed');
+        const mine = await u.get(`/tickets/${id}`, { as: ann });
+        assert.ok(mine.text.includes(`action="/tickets/${id}/safety"`) && mine.text.includes(BUTTON), 'the owner is offered the button');
+        const r = await again(id);
+        assert.strictEqual(r.status, 303, r.text);
+        assert.strictEqual(r.headers.get('location'), `/tickets/${id}`);
+        assert.strictEqual(await stateOf(id), 'sent');
+        const filed = filedFor(id);
+        assert.strictEqual(filed.length, 1);
+        assert.strictEqual(filed[0].by, ann.subject, 'in the owner\'s name');
+        assert.deepStrictEqual(filed[0].body, { site: FORM.site, reason: 'harassment', detail: FORM.message, page_url: FORM.page_url, help_ticket: id });
+        const after = await u.get(`/tickets/${id}`, { as: ann });
+        assert.ok(after.text.includes('Sent to the people who review safety reports.') && !after.text.includes(BUTTON), after.text);
+        const before = tries();
+        assert.strictEqual((await again(id)).status, 303);
+        assert.strictEqual(tries(), before, 'a sent report is not sent again');
+    });
+
+    await check('two clicks at once, or a click while the first send waits, file one report', async () => {
+        const id = await opened(REFUSED);
+        let open;
+        const gate = new Promise((r) => { open = r; });
+        let seen = 0;
+        u.network.setReportAnswer(async () => { seen += 1; await gate; return null; });
+        try {
+            const first = again(id);
+            while (!seen) await new Promise((r) => setTimeout(r, 10));
+            assert.strictEqual(await stateOf(id), 'pending', 'claimed while it waits');
+            const second = await again(id);
+            assert.strictEqual(second.status, 303);
+            open();
+            assert.strictEqual((await first).status, 303);
+            assert.strictEqual(seen, 1, `${seen} sends for one ticket`);
+            assert.strictEqual(await stateOf(id), 'sent');
+            const twice = await opened(DOWN);
+            seen = 0;
+            u.network.setReportAnswer(() => { seen += 1; return null; });
+            const both = await Promise.all([again(twice), again(twice), again(twice)]);
+            assert.deepStrictEqual(both.map((r) => r.status), [303, 303, 303]);
+            assert.strictEqual(seen, 1, `${seen} sends from clicks at the same moment`);
+            assert.strictEqual(filedFor(twice).length, 1);
+        } finally { open(); u.network.setReportAnswer(null); }
+    });
+
+    await check('staff can read the ticket but cannot send it in the person\'s name', async () => {
+        const id = await opened(REFUSED);
+        const seen = await u.get(`/tickets/${id}`, { as: ada });
+        assert.ok(!seen.text.includes(BUTTON), 'staff are offered no button');
+        assert.ok(seen.text.includes('Only the person who opened it can send it again'), seen.text);
+        const before = tries();
+        const r = await again(id, ada);
+        assert.strictEqual(r.status, 403, r.text);
+        const other = await again(id, bo);
+        assert.strictEqual(other.status, 404, 'another person does not learn the ticket exists');
+        assert.strictEqual(tries(), before, 'nothing reached Network');
+        assert.strictEqual(await stateOf(id), 'not_sent');
+    });
+
+    await check('a resend that is refused or times out never reads worse or better than what is known', async () => {
+        const down = await opened(DOWN);
+        u.network.setReportAnswer(() => REFUSED);
+        await again(down);
+        assert.strictEqual(await stateOf(down), 'unconfirmed', 'the first try may have arrived: still unconfirmed, not "not sent"');
+        const refused = await opened(REFUSED);
+        u.network.setReportAnswer(() => DOWN);
+        await again(refused);
+        assert.strictEqual(await stateOf(refused), 'unconfirmed');
+        const plainRefused = await opened(REFUSED);
+        u.network.setReportAnswer(() => REFUSED);
+        await again(plainRefused);
+        assert.strictEqual(await stateOf(plainRefused), 'not_sent');
+        u.network.setReportAnswer(null);
+        assert.strictEqual(filedFor(down).length + filedFor(refused).length + filedFor(plainRefused).length, 0);
+    });
+
+    await check('a session that became someone else\'s on refresh sends nothing again and keeps the state', async () => {
+        const id = await opened(DOWN);
+        const rt = 'rt_bo_again';
+        u.network.state.refresh.set(rt, bo);
+        u.network.setReportAnswer((_body, who) => (who.subject === ann.subject ? { status: 401, body: { code: 'auth.expired' } } : null));
+        try {
+            const r = await again(id, ann, { cookie: `${u.signIn(ann)}; help_rt=${rt}` });
+            assert.strictEqual(r.status, 303, r.text);
+            assert.strictEqual(filedFor(id).length, 0, 'no report as bo for ann\'s ticket');
+            assert.strictEqual(await stateOf(id), 'unconfirmed');
+        } finally { u.network.setReportAnswer(null); }
+    });
+
+    await check('tickets from before this change and ordinary tickets have nothing to send again', async () => {
+        const plain = await opened(null, { safety_reason: '' });
+        const old = await opened(REFUSED);
+        await u.ctx.s.db.query('UPDATE help_tickets SET safety_reason = NULL, safety_report = NULL WHERE id = $1', [old]);
+        const tries = u.network.requests.length;
+        for (const id of [plain, old]) {
+            assert.strictEqual((await again(id)).status, 303);
+            assert.ok(!(await u.get(`/tickets/${id}`, { as: ann })).text.includes(BUTTON));
+        }
+        assert.strictEqual(u.network.requests.length, tries, 'nothing reached Network');
+    });
+    await u.close();
+
+    // With the switch off again, a ticket left not_sent from when it was on offers nothing and sends nothing.
+    const later = await boot();
+    const cy = later.network.addUser('cy');
+    await check('off: no button, and a posted resend sends nothing', async () => {
+        const made = await later.get('/api/v1/tickets', { as: cy, json: { site: FORM.site, subject: 'From when it was on', message: 'x' }, headers: SAME });
+        const id = made.json().id;
+        await later.ctx.s.db.query("UPDATE help_tickets SET safety_reason = 'spam', safety_report = 'not_sent' WHERE id = $1", [id]);
+        assert.ok(!(await later.get(`/tickets/${id}`, { as: cy })).text.includes(BUTTON));
+        const r = await later.get(`/tickets/${id}/safety`, { method: 'POST', as: cy, form: {}, headers: SAME });
+        assert.strictEqual(r.status, 303, r.text);
+        assert.ok(!later.network.requests.some((q) => q.path === '/api/v1/me/reports'), 'nothing reached Network');
+        assert.strictEqual((await later.ctx.s.db.maybe('SELECT safety_report FROM help_tickets WHERE id = $1', [id])).safety_report, 'not_sent');
+    });
+    await later.close();
     done();
 })();

@@ -752,6 +752,9 @@ ${out.next ? html`<p><a href="/tickets?before=${out.next}">Older tickets</a></p>
 <p>${ticketBadge(row.state)} <span class="muted small">${row.site ? html`about <a href="/sites/${row.site}">${row.site}</a>` : 'not about one site'} · opened ${time(row.created_at)}${isMine ? '' : html` · by ${identity}`}</span></p>
 ${!isMine && row.guest_contact ? html`<p class="small muted">Email they gave: <code>${row.guest_contact}</code></p>` : ''}
 ${row.safety_reason ? notice(safety.describe(row), row.safety_report === 'sent' ? 'info' : 'warn') : ''}
+${config.safetyReports.enabled && safety.canResend(row) ? (isMine
+        ? html`<form class="safety-again" method="post" action="/tickets/${row.id}/safety"><button class="sc-btn" type="submit">Send it to the safety review again</button></form>`
+        : html`<p class="small muted">Only the person who opened it can send it again, because the report goes in their name. You can ask them in a reply.</p>`) : ''}
 ${row.page_url ? html`<p class="small muted">Page they were on: ${link ? html`<a href="${link}" rel="noopener nofollow">${row.page_url}</a>` : row.page_url} <span title="stored as text, never fetched">(text only)</span></p>` : ''}
 <ol class="conversation">${messages.map((m) => html`<li class="msg ${m.role}">
 <p class="msg-meta small muted"><b>${whoLabel(m)}</b> · ${time(m.created_at)}</p>
@@ -805,6 +808,24 @@ ${ticketPromise(replies)}`,
         return res.redirect(303, `/tickets/${row.id}`);
     });
 
+    // The owner sends a not_sent or unconfirmed safety report again (server/tickets/safety.js resend): as themselves,
+    // so staff, who can read the ticket, cannot send it in the person's name.
+    r.post('/tickets/:id/safety', mustSignIn('/tickets'), budgeted('help.ticket.create'), async (req, res) => {
+        if (!sameSite(req, res, '/tickets')) return;
+        const row = tickets.isTicketId(req.params.id) ? await store.get(s, req.params.id) : null;
+        if (!canSee(req, row)) return page(req, res, { title: 'No such ticket', body: html`<h1>No such ticket</h1><p class="muted"><a href="/tickets">Your tickets</a>.</p>` }, 404);
+        if (row.requester !== requesterOf(req)) return page(req, res, {
+            title: 'Only the person who opened it', body: html`<h1>Only the person who opened it</h1><p class="muted">A safety report goes in the name of the person who opened the ticket, so only they can send it again. <a href="/tickets/${row.id}">Back to the ticket</a>.</p>`,
+        }, 403);
+        if (config.safetyReports.enabled) {
+            await ctx.safety.resend(s, row.id, {
+                as: (fn) => ctx.sso.asViewer(req, res, fn),
+                who: () => (signedIn(req) ? requesterOf(req) : null),
+            });
+        }
+        return res.redirect(303, `/tickets/${row.id}`);
+    });
+
     r.post('/tickets/:id/state', async (req, res) => {
         if (!signedIn(req) || !staffViewer(req)) return page(req, res, { title: 'Staff only', body: html`<h1>Staff only</h1><p class="muted">Setting a ticket's state is for OpenVibe staff.</p>` }, 403);
         if (!sameSite(req, res, '/staff')) return;
@@ -852,7 +873,7 @@ ${[...tickets.STATES, 'spam', 'all'].map((st) => html`<option value="${st}"${st 
 <p><button class="sc-btn sc-primary" type="submit">Filter</button> <a class="sc-btn" href="/staff">Clear</a></p>
 </form>
 ${table(['Ticket', 'Who', 'Site', 'State', 'Messages', 'Waiting'], out.rows.map((t) => [
-            html`<a href="/tickets/${t.id}">${truncate(t.subject, 70)}</a>`,
+            html`<a href="/tickets/${t.id}">${truncate(t.subject, 70)}</a>${t.safety_reason ? html`<br><span class="small">${safety.brief(t)}</span>` : ''}`,
             guest.isGuest(t.requester) ? html`Anon <code>${t.requester.slice(6)}</code>` : 'Person',
             t.site ? html`<a href="/sites/${t.site}">${t.site}</a>` : '—',
             ticketBadge(t.state),
