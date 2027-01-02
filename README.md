@@ -304,5 +304,5 @@ Part of the [OpenVibe network](https://openvibe.network). Built in the open by [
 - openvibe-contracts: v0.529.0
 - openvibe-sdk: v0.275.0
 - openvibe-shared: v4.613.0
-- openvibe-publishing: v1.21.0
+- openvibe-publishing: v1.26.0
 <!-- versions:end -->
